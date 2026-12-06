@@ -1,4 +1,3 @@
-import { DEMO_NOTICE, IS_DEMO } from './core/demoBase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Share } from 'lucide-react';
 import { clampBoneRotation } from './core/anatomy';
@@ -26,8 +25,9 @@ import { CharacterCreatorPage } from './studio/CharacterCreatorPage';
 import { StoryPage } from './studio/StoryPage';
 import { ScenesPage } from './studio/scenes/ScenesPage';
 import { QueuePage } from './studio/queue/QueuePage';
-import { ShotMenu } from './studio/ShotMenu';
-import { NAV_FOLDS_BELOW, StudioNav, type Page } from './studio/StudioNav';
+import type { Page } from './studio/StudioNav';
+import { TopBar } from './studio/TopBar';
+import { useMediaQuery } from './studio/useMediaQuery';
 import { GalleryPage } from './studio/GalleryPage';
 import { VideoEditor } from './studio/VideoEditor';
 import { SettingsPage } from './studio/settings/SettingsPage';
@@ -73,9 +73,6 @@ const initialShot = (): ShotState => (onFirstShot() ? createSamuraiDuelShot() : 
 type SyncState = 'loading' | 'saved' | 'saving' | 'offline';
 type ActorTrack = ShotState['actors'][number];
 
-/** Pages that work on one shot at a time, and so show which shot that is. */
-const SHOT_PAGES: Page[] = ['stage', 'voices', 'sound'];
-
 /** What a settings change did, in the viewer's words, for the list of recent changes. */
 function describePatch(patch: Partial<ShotState>): string {
   const keys = Object.keys(patch) as Array<keyof ShotState>;
@@ -114,18 +111,6 @@ const MUTED_KEY = 'anime-bones:screening-muted';
 const EPISODE_KEY = 'anime-bones:screening-episode';
 /** How long before the end of a shot the next shot of the episode starts loading. */
 const EPISODE_PREFETCH_S = 2;
-
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const onChange = () => setMatches(mq.matches);
-    onChange();
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, [query]);
-  return matches;
-}
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -219,8 +204,6 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
   const [helpOpen, setHelpOpen] = useState(false);
   const [idle, setIdle] = useState(false);
   const narrow = useMediaQuery('(max-width: 860px)');
-  // The tabs fold into a menu at one width on every page (see StudioNav), so the nav never changes from page to page
-  const foldNav = useMediaQuery(NAV_FOLDS_BELOW);
   const [history, setHistory] = useState<ShotHistory | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [ikHandlesOn, setIkHandlesOn] = useState(true);
@@ -1025,10 +1008,8 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
     }, `Snapped two-hand grip for ${actorShortName()} ${atPlayhead()}`);
   };
 
-  // The stage's own tools: whether the shot is saved, undo and the recent changes, and Export. Beside the
-  // tabs there is no room for them, and the tabs are the same on every page, so on a wide window they sit
-  // on the picture's top edge; once the tabs have folded into their menu they move up into the top bar.
-  const toolsOnPicture = !(narrow || foldNav);
+  // The stage's own tools: whether the shot is saved, undo and the recent changes, and Export. They sit
+  // on the picture's top edge. The top bar is the same on every page (TopBar), so nothing of the stage's goes there.
   const stageTools = (
     <>
       <span
@@ -1058,23 +1039,7 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
   return (
     <div className={`app${theater && onStage ? ' theater' : ''}${idle ? ' idle' : ''}`}>
       <TooltipLayer />
-      <header className="topbar">
-        <a className="brand" href={pageHref('stage')} aria-label="Anime Bones, go to the screening room">
-          <i className="brand-mark" aria-hidden="true" />
-          Anime Bones
-        </a>
-        {seriesMenu}
-        {SHOT_PAGES.includes(page) && <ShotMenu />}
-        <StudioNav page={page} folded={narrow || foldNav} />
-        <div className="topbar-end">
-          {IS_DEMO && (
-            <span className="demo-chip" title={DEMO_NOTICE}>
-              Read-only demo
-            </span>
-          )}
-          {onStage && !toolsOnPicture && stageTools}
-        </div>
-      </header>
+      <TopBar page={page} seriesMenu={seriesMenu} />
 
       <main ref={stageRef} className={`stage${editing ? ' editing' : ''}`} aria-hidden={!onStage}>
         <div className={`screen${shot.lockToShotCamera ? ' framed' : ''}${isPlaying ? ' playing' : ''}`} style={{ '--ar': `${arW} / ${arH}`, '--ar-n': arW / arH } as React.CSSProperties}>
@@ -1091,7 +1056,7 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
               <p>{shot.environmentName}</p>
               {episode && run && <EpisodeTime run={run} playhead={playhead} duration={shot.duration} />}
             </div>
-            {toolsOnPicture && <div className="picture-tools">{stageTools}</div>}
+            <div className="picture-tools">{stageTools}</div>
             <Slate shot={shot} cuts={cuts} playhead={playhead} hud={hud} />
             <ChangeNotice
               notice={remoteChange && !remoteChange.shown ? remoteChange.notice : null}

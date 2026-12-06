@@ -1,5 +1,5 @@
-// The studio's one way between pages. Every page is under the same top bar, and that bar shows this
-// component and nothing else for getting around: the same tabs, in the same order, folding into the same
+// The studio's one way between pages. Every page is under the same top bar (TopBar), and that bar shows
+// this component and nothing else for getting around: the same tabs, in the same order, folding into the same
 // menu at the same window width whichever page is open. A page never draws a nav of its own.
 import React from 'react';
 import { Menu } from 'lucide-react';
@@ -30,8 +30,8 @@ export const PAGES: Array<{ id: Page; label: string; apart?: boolean }> = [
 /**
  * The window width under which the tabs fold into a menu. One width for every page: what a page adds
  * to the top bar has to fit beside the tabs, or go somewhere else on that page. The width is the one
- * where the fullest bar (the shot menu beside the tabs, on Voices, Screening and Sound) still fits;
- * the demo's "Read-only demo" mark sits in the bar on every page, so there the fold comes a little sooner.
+ * where the whole bar still fits; the demo's "Read-only demo" mark is in the bar too, so there the
+ * fold comes a little sooner.
  */
 export const NAV_FOLDS_BELOW = IS_DEMO ? '(max-width: 1360px)' : '(max-width: 1220px)';
 

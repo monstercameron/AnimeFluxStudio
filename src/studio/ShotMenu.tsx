@@ -13,8 +13,9 @@ const log = createClientLogger('scenes');
 const seconds = (n: number) => `${Number(n.toFixed(1))} s`;
 
 /**
- * Where in the story the shot on screen is ("Episode 1, scene 2, shot 1"), and the way to another
- * one. Sits beside the series menu on the pages that work on one shot at a time.
+ * Where in the story the studio's current shot is ("Episode 1, scene 2, shot 1"), and the way to
+ * another one. Sits beside the series menu in the top bar, on every page: the shot is the one Screening,
+ * Voices and Sound work on, and it stays the same while you visit the other pages.
  */
 export const ShotMenu: React.FC = () => {
   const shotId = DEFAULT_SHOT_ID;

@@ -1150,7 +1150,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 .activity-head .btn {
-  display: none; /* the pair in the top bar does this; shown where that pair is hidden */
+  display: none; /* the pair on the picture does this; shown where that pair is hidden */
   min-height: 28px;
   padding: 0 8px;
 }
@@ -1602,7 +1602,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 /* The stage's own tools (saved, undo, recent changes, Export) sit on the picture's top edge, opposite
-   its title. The top bar holds the same tabs on every page, so there is no room for them beside the tabs. */
+   its title, at every window width. The top bar is the same on every page, so nothing of the stage's is in it. */
 .picture-tools {
   position: absolute;
   z-index: 5;
@@ -3411,7 +3411,7 @@ button.sheet-label-actor:hover {
     justify-content: space-between;
   }
 
-  .topbar-end > .btn {
+  .picture-tools > .btn {
     width: 40px;
     padding: 0;
     font-size: 0;
