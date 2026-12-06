@@ -1,0 +1,54 @@
+{
+  "name": "anime-bones-studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A 3D pre-vis, layout and editing studio for AI-generated anime: pose rigs, block shots, compile Seedance prompts, cut and mix the episode.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "keywords": [
+    "anime",
+    "previs",
+    "three.js",
+    "seedance",
+    "mcp",
+    "video-editor",
+    "ai-video"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "mcp": "tsx mcp/server.ts",
+    "test:episode": "node scripts/test-episode.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "test": "node --import tsx --test \"tests/**/*.test.ts\"",
+    "check": "npm run typecheck && npm test",
+    "demo:build": "tsx scripts/build-demo.ts",
+    "demo:preview": "node scripts/serve-demo.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@ozymandiasthegreat/vad": "2.0.7",
+    "@trpc/client": "^11.36.4",
+    "@trpc/server": "^11.36.4",
+    "cannon-es": "^0.20.0",
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.170.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/three": "^0.170.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}

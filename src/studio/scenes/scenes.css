@@ -1,0 +1,1454 @@
+/* Scenes: the episode board and the script of one scene.
+   A screening-room page, made to be watched while the work happens: calm rows, bars that fill as
+   the script, the voices and the shots come together, and a script set like a screenplay.
+   Celadon is the only accent; ochre is work under way and sound; beni only warns. */
+
+.scenes-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.scenes .workspace-inner {
+  max-width: 1180px;
+}
+
+.scenes-lede {
+  max-width: 62ch;
+  margin-top: 8px;
+  color: var(--kinari-2);
+  line-height: 1.6;
+}
+
+.scenes-total {
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scenes-notice {
+  margin-bottom: 18px;
+  max-width: 76ch;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+.scenes :is(.voice-hint, .voice-empty) a,
+.scenes .notice a {
+  color: var(--celadon);
+  text-underline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- the board: episodes */
+
+.episode {
+  margin-top: 44px;
+}
+
+.episode:first-of-type {
+  margin-top: 12px;
+}
+
+.episode-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.episode-number {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.episode-head h2 {
+  font: 600 clamp(22px, 2.5vw, 30px) / 1.2 var(--font-display);
+  letter-spacing: 0.005em;
+  overflow-wrap: anywhere;
+}
+
+.episode-sub {
+  margin-top: 4px;
+  color: var(--kinari-2);
+}
+
+.episode-count {
+  flex: none;
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.episode > .add-scene-open {
+  margin: 10px 0 0 -12px;
+}
+
+/* ---------------------------------------------------------------- the board: one scene per row */
+
+.scene-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scene-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) minmax(300px, 380px);
+  align-items: center;
+  gap: 10px 28px;
+  padding: 22px 16px 22px 6px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.scene-row:hover {
+  background: var(--sumi-2);
+}
+
+.scene-row:has(.scene-link:focus-visible) {
+  outline: 2px solid var(--celadon);
+  outline-offset: -2px;
+}
+
+.scene-no {
+  color: var(--kinari-4);
+  font: 500 28px / 1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  transition: color 0.15s;
+}
+
+.scene-row:hover .scene-no {
+  color: var(--kinari-3);
+}
+
+.scene-row[data-finished] .scene-no {
+  color: var(--celadon);
+  opacity: 0.7;
+}
+
+.scene-main {
+  min-width: 0;
+}
+
+.scene-main h3 {
+  font: 600 20px / 1.3 var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.scene-link {
+  color: var(--kinari);
+  text-decoration: none;
+}
+
+.scene-link:focus-visible {
+  outline: none;
+}
+
+.scene-summary {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--kinari-2);
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.scene-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.scene-facts {
+  color: var(--kinari-3);
+}
+
+.scene-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--kinari-2);
+}
+
+.scene-next b {
+  color: var(--celadon);
+  font-weight: 600;
+}
+
+.scene-next[data-done='true'] {
+  color: var(--celadon);
+}
+
+.speaker-stack {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+}
+
+.speaker-stack .portrait {
+  margin-left: -7px;
+  box-shadow: 0 0 0 2px var(--sumi-1), 0 0 0 3px var(--line-strong);
+  transition: box-shadow 0.15s;
+}
+
+.scene-row:hover .speaker-stack .portrait {
+  box-shadow: 0 0 0 2px var(--sumi-2), 0 0 0 3px var(--line-strong);
+}
+
+.speaker-stack .portrait:first-child {
+  margin-left: 0;
+}
+
+.speaker-stack .portrait-ringed {
+  box-shadow: 0 0 0 2px var(--sumi-1), 0 0 0 3.5px var(--portrait-ring);
+}
+
+.speaker-stack-empty {
+  color: var(--kinari-4);
+  font-size: 13px;
+}
+
+.speaker-more {
+  margin-left: 6px;
+  color: var(--kinari-3);
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------------- the six stages */
+
+.step-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  --ink: var(--kinari-4);
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.step-bar {
+  position: relative;
+  display: block;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--sumi-4);
+}
+
+.step-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--fill, 0%);
+  border-radius: inherit;
+  background: var(--ink);
+  transition: width 0.6s var(--ease), background 0.3s;
+}
+
+.step[data-progress='done'] {
+  --ink: var(--celadon);
+}
+
+.step[data-progress='started'] {
+  --ink: var(--ochre);
+}
+
+/* Not needed here: a quiet dashed line, as if already settled */
+.step[data-progress='not-needed'] .step-bar {
+  height: 5px;
+  background: repeating-linear-gradient(90deg, var(--kinari-4) 0 3px, transparent 3px 7px) center / 100% 1.5px no-repeat;
+  opacity: 0.55;
+}
+
+.step[data-progress='not-needed'] .step-bar::after {
+  display: none;
+}
+
+.step-label {
+  overflow: hidden;
+  color: var(--kinari-3);
+  font-size: 12px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step[data-progress='done'] .step-label {
+  color: var(--kinari-2);
+}
+
+.step[data-progress='started'] .step-label {
+  color: var(--kinari);
+}
+
+.step[data-progress='not-needed'] .step-label {
+  color: var(--kinari-4);
+}
+
+/* A change made while you watch glows once */
+.step[data-changed='true'] .step-bar {
+  animation: step-glow 2.4s var(--ease);
+}
+
+@keyframes step-glow {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ink) 75%, transparent);
+  }
+  25% {
+    box-shadow: 0 0 14px 3px color-mix(in srgb, var(--ink) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* On a scene: each stage with its words */
+.step-strip-full {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 18px 22px;
+}
+
+.step-strip-full .step {
+  gap: 6px;
+}
+
+.step-strip-full .step-bar {
+  height: 6px;
+}
+
+.step-strip-full .step-label {
+  color: var(--kinari);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.step-strip-full .step[data-progress='not-needed'] .step-label {
+  color: var(--kinari-3);
+  font-weight: 500;
+}
+
+.step-word {
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.step[data-progress='done'] .step-word {
+  color: var(--celadon);
+}
+
+.step[data-progress='started'] .step-word {
+  color: var(--ochre);
+}
+
+.step-note {
+  color: var(--kinari-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ---------------------------------------------------------------- adding a scene */
+
+.add-scene {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 12px 16px;
+  align-items: end;
+  max-width: 820px;
+  margin-top: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--sumi-2);
+}
+
+.add-scene-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 8px 12px;
+}
+
+.add-scene .notice {
+  grid-column: 1 / -1;
+}
+
+/* ---------------------------------------------------------------- loose shots */
+
+.loose-shots {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.loose-shot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 14px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.loose-shot-name {
+  display: grid;
+  gap: 2px;
+}
+
+.loose-shot-name small {
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.loose-shot-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.loose-shot-put select {
+  min-height: 32px;
+  max-width: 220px;
+}
+
+/* ---------------------------------------------------------------- one scene: title and place */
+
+.scene-head {
+  display: grid;
+  gap: 4px;
+  max-width: 860px;
+  margin-bottom: 26px;
+}
+
+.scene-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.scene-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -4px;
+  padding: 4px 8px 4px 4px;
+  border-radius: var(--r-control);
+  color: var(--kinari-2);
+  text-decoration: none;
+  transition: color 0.12s, background 0.12s;
+}
+
+.scene-back:hover {
+  background: var(--sumi-2);
+  color: var(--kinari);
+}
+
+.scene-saved {
+  min-height: 1.5em;
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.scene-place {
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+/* Edited where it is read: no box until the field has the keys */
+.scene-head :is(input, textarea) {
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.scene-head :is(input, textarea):hover:not(:focus) {
+  border-color: var(--line-strong);
+}
+
+.scene-head :is(input, textarea):focus {
+  background: var(--sumi-0);
+}
+
+.scene-title-input {
+  margin-left: -10px;
+  padding: 4px 10px;
+  font: 600 clamp(28px, 3.6vw, 42px) / 1.2 var(--font-display);
+  letter-spacing: 0.005em;
+}
+
+.scene-where-input {
+  margin-left: -10px;
+  color: var(--kinari-2);
+  font-size: 15px;
+}
+
+.scene-summary-input {
+  field-sizing: content;
+  min-height: 0;
+  margin-left: -10px;
+  color: var(--kinari-2);
+  font-size: 15px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.scene-progress {
+  margin-bottom: 28px;
+}
+
+.scene-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(16px, 2vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--sumi-2);
+}
+
+.scene-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scene-panel-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 17px / 1.3 var(--font-display);
+}
+
+.scene-panel-head h2 svg {
+  color: var(--kinari-3);
+}
+
+.scene-panel-head > span {
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- one scene: script beside shots and voices */
+
+.scene-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  gap: 28px 40px;
+  align-items: start;
+}
+
+.scene-script {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.scene-aside {
+  display: grid;
+  grid-column: 2;
+  grid-row: 1;
+  gap: 18px;
+  min-width: 0;
+}
+
+.scene-section-title {
+  margin-bottom: 14px;
+  font: 600 22px / 1.2 var(--font-display);
+}
+
+/* ---------------------------------------------------------------- shots */
+
+.shot-cards {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shot-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--sumi-1);
+}
+
+.shot-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.shot-card-head b {
+  font: 600 15px / 1.3 var(--font-display);
+}
+
+.shot-card-head span {
+  color: var(--kinari-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-card-state {
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.shot-card-state[data-blocked='true'] {
+  color: var(--celadon);
+}
+
+.shot-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 4px 0 0 -8px;
+}
+
+.shot-card-actions .btn {
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.shot-card-actions .btn:not(.btn-quiet) {
+  margin-left: 8px;
+}
+
+.shot-card-fitted {
+  color: var(--celadon);
+  font-size: 13px;
+}
+
+.shot-add {
+  justify-self: start;
+  margin-left: -8px;
+}
+
+/* ---------------------------------------------------------------- voicing */
+
+.voice-speakers {
+  display: grid;
+  gap: 2px;
+  margin: 0 -6px;
+  padding: 0;
+  list-style: none;
+}
+
+.voice-speakers li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 6px;
+  border-radius: var(--r-control);
+}
+
+.voice-speakers span {
+  display: grid;
+  min-width: 0;
+}
+
+.voice-speakers b {
+  font-weight: 500;
+}
+
+.voice-speakers small {
+  color: var(--kinari-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.voice-speakers li[data-warn] small {
+  color: var(--ochre);
+}
+
+.voice-speakers em {
+  color: var(--kinari-3);
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.voicing {
+  display: grid;
+  gap: 10px;
+}
+
+.voicing-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--sumi-4);
+}
+
+.voicing-bar i {
+  display: block;
+  height: 100%;
+  background: var(--ochre);
+  transition: width 0.5s var(--ease);
+}
+
+.line-confirm {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-left: 2px solid var(--beni);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--beni) 8%, transparent);
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------- the script */
+
+.script {
+  display: grid;
+  gap: 18px;
+}
+
+.script-empty {
+  max-width: 56ch;
+  padding: 6px 0;
+  color: var(--kinari-2);
+  line-height: 1.6;
+}
+
+.script-lines {
+  display: grid;
+  gap: 2px;
+  margin: 0 -12px;
+  padding: 0;
+  list-style: none;
+}
+
+.script-hint {
+  color: var(--kinari-3);
+  font-size: 12px;
+}
+
+.line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  gap: 4px 20px;
+  padding: 12px 12px;
+  border-radius: var(--r-panel);
+  transition: background 0.12s;
+}
+
+.line:hover,
+.line:focus-within {
+  background: var(--sumi-2);
+}
+
+.line > * {
+  grid-row: 1;
+}
+
+.line-who {
+  grid-column: 1;
+  display: flex;
+  justify-content: center;
+}
+
+.line-body {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.line-tools {
+  /* Out of the flow: waiting for a pointer must not make a line taller */
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 2px 6px;
+  border-radius: var(--r-control);
+  background: var(--sumi-3);
+  box-shadow: 0 0 0 1px var(--line);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.line:is(:hover, :focus-within) .line-tools {
+  opacity: 1;
+}
+
+.line-tools:has(.line-shot:not([data-empty='true'])) {
+  opacity: 1;
+  background: transparent;
+  box-shadow: none;
+}
+
+.line:is(:hover, :focus-within) .line-tools:has(.line-shot:not([data-empty='true'])) {
+  background: var(--sumi-3);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.line[data-kind='action'] .line-body {
+  grid-column: 1 / 3;
+}
+
+.line-sound-mark {
+  grid-column: 1;
+  justify-self: end;
+  padding-top: 6px;
+  color: var(--ochre);
+}
+
+/* The words themselves: text first, a field only when the keys are in it */
+.script .line-words {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  margin: 0 0 0 -8px;
+  padding: 3px 8px;
+  width: calc(100% + 8px);
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kinari-2);
+  font: 400 15px / 1.7 var(--font-ui);
+  resize: none;
+}
+
+.script .line-words:hover:not(:focus) {
+  border-color: var(--line);
+}
+
+.script .line-words:focus {
+  border-color: transparent;
+  background: var(--sumi-0);
+}
+
+.line[data-kind='dialogue'] .line-words {
+  color: var(--kinari);
+  font: 500 18px / 1.65 var(--font-display);
+}
+
+.line[data-kind='sound'] .line-words {
+  color: var(--ochre);
+  font-style: italic;
+}
+
+/* "(quietly, not looking at him)": shown when there is something to show, or when the line is being edited */
+.line-direction {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.18s var(--ease), opacity 0.18s;
+}
+
+.line-direction > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.line-direction[data-empty='true'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.line:is(:hover, :focus-within) .line-direction[data-empty='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* The parentheses of a screenplay stand either side of what is said */
+.line-direction > div {
+  display: flex;
+  align-items: baseline;
+  color: var(--kinari-3);
+  font: italic 400 14px / 1.6 var(--font-ui);
+}
+
+.line-direction > div::before {
+  content: '(';
+  margin-right: 1px;
+}
+
+.line-direction > div::after {
+  content: ')';
+  margin-left: 1px;
+}
+
+.script .line-direction input {
+  flex: 0 1 auto;
+  /* Where the browser can, the box is as wide as the words, so the closing bracket follows them */
+  field-sizing: content;
+  min-width: 6ch;
+  max-width: calc(100% - 3ch);
+  min-height: 0;
+  padding: 1px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.script .line-direction input:hover:not(:focus) {
+  border-color: var(--line);
+}
+
+.script .line-direction input:focus {
+  border-color: transparent;
+  background: var(--sumi-0);
+}
+
+.script .line-direction input:placeholder-shown {
+  min-width: 16ch;
+}
+
+.line-direction input::placeholder {
+  color: var(--kinari-4);
+}
+
+/* What is said, and whether it has been spoken */
+.line-voice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-height: 34px;
+  margin-top: 4px;
+}
+
+.line-voice .voice-play {
+  width: 28px;
+  height: 28px;
+}
+
+.line-state {
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.line-state[data-state='voiced'] {
+  color: var(--celadon);
+}
+
+.line-state[data-state='stale'] {
+  color: var(--ochre);
+}
+
+.line-voice-btn {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.line-result {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--kinari-4);
+  border-radius: 0 6px 6px 0;
+  color: var(--kinari-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.line-result[data-state='failed'] {
+  border-left-color: var(--beni);
+  background: color-mix(in srgb, var(--beni) 9%, transparent);
+  color: #f1b9ad;
+}
+
+/* Moving, removing and which shot: they wait until the line is pointed at */
+.line-buttons {
+  display: flex;
+  gap: 0;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.line:is(:hover, :focus-within) .line-buttons {
+  opacity: 1;
+}
+
+.line-delete:hover:not(:disabled) {
+  color: var(--beni);
+}
+
+.line-shot select {
+  min-height: 28px;
+  padding: 2px 26px 2px 8px;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.line-shot[data-empty='true'] {
+  opacity: 0;
+}
+
+.line:is(:hover, :focus-within) .line-shot[data-empty='true'] {
+  opacity: 1;
+}
+
+/* Who speaks */
+.speaker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--kinari);
+  font: 500 14px / 1.2 var(--font-ui);
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.speaker-trigger .speaker-trigger-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.speaker-trigger svg {
+  flex: none;
+  color: var(--kinari-3);
+}
+
+.speaker-trigger:hover,
+.speaker-trigger[data-open='true'] {
+  background: var(--sumi-3);
+}
+
+.speaker-trigger-line {
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px 6px;
+  font: 600 15px / 1.25 var(--font-display);
+  text-align: center;
+}
+
+.speaker-trigger-line > svg {
+  display: none;
+}
+
+.speaker-trigger-line .speaker-trigger-name {
+  max-width: 100%;
+  overflow: visible;
+  text-wrap: balance;
+  white-space: normal;
+}
+
+.speaker-trigger-composer {
+  border-color: var(--line-strong);
+  background: var(--sumi-0);
+  padding-right: 10px;
+}
+
+.popover-panel.speaker-panel {
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 8px 8px;
+}
+
+.speaker-panel .character-list {
+  position: static;
+  max-height: min(380px, 60dvh);
+}
+
+/* ---------------------------------------------------------------- adding a line */
+
+.composer {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--sumi-2);
+}
+
+.composer-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.composer-direction input {
+  width: 100%;
+}
+
+.composer-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px 14px;
+}
+
+.composer-line textarea {
+  width: 100%;
+  min-height: 64px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+/* ---------------------------------------------------------------- the shot menu in the header, opened */
+
+.popover-panel.shot-panel {
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - var(--topbar-h) - 24px);
+  padding: 14px 14px 12px;
+  overflow-y: auto;
+}
+
+.shot-menu {
+  display: grid;
+  gap: 10px;
+}
+
+.shot-groups {
+  display: grid;
+  gap: 18px;
+  margin-top: 4px;
+}
+
+.shot-group h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.shot-group h3 span {
+  color: var(--kinari-2);
+  font: 500 15px / 1.3 var(--font-display);
+}
+
+.shot-group ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shot-scene-name {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 6px;
+  font: 600 15px / 1.3 var(--font-display);
+}
+
+.shot-scene-name span {
+  min-width: 14px;
+  color: var(--kinari-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 24px;
+}
+
+.shot-picks-loose {
+  padding-left: 0;
+}
+
+.shot-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--sumi-3);
+  color: var(--kinari);
+  font-weight: 500;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.shot-pick small {
+  color: var(--kinari-3);
+  font-size: 12px;
+}
+
+.shot-pick:hover {
+  background: var(--sumi-4);
+}
+
+.shot-pick[aria-current='true'] {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--celadon);
+  background: var(--celadon-dim);
+}
+
+.shot-pick svg {
+  color: var(--celadon);
+}
+
+.shot-none {
+  color: var(--kinari-4);
+  font-size: 13px;
+}
+
+.shot-all {
+  justify-self: start;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  width: 100%;
+  color: var(--celadon);
+  text-underline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- narrow windows */
+
+@media (max-width: 1060px) {
+  .scene-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 14px 18px;
+  }
+
+  .scene-row .step-strip {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 960px) {
+  .scene-body {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  /* Shots first (where the work happens), then the script, then voicing */
+  .scene-aside {
+    display: contents;
+  }
+
+  .scene-shots {
+    order: 1;
+  }
+
+  .scene-script {
+    order: 2;
+  }
+
+  .scene-voice {
+    order: 3;
+  }
+
+  .step-strip-full {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .scene-row {
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 12px 12px;
+    padding: 18px 8px 18px 2px;
+  }
+
+  .scene-no {
+    font-size: 22px;
+  }
+
+  .scene-row .step-strip {
+    grid-column: 1 / -1;
+  }
+
+  .add-scene {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A line stacks: who, then what is said */
+  .script-lines {
+    margin: 0 -8px;
+  }
+
+  .line {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding: 12px 8px;
+  }
+
+  .line > * {
+    grid-row: auto;
+  }
+
+  .line-who {
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+
+  .line-tools {
+    position: static;
+    opacity: 1;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .line[data-kind='dialogue'] .line-who {
+    grid-column: 1 / -1;
+  }
+
+  .line[data-kind='dialogue'] .line-body {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .line[data-kind='dialogue'] .line-tools {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: end;
+  }
+
+  .line[data-kind='action'] .line-body,
+  .line[data-kind='sound'] .line-body {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  /* Under the text, so the words keep the whole width */
+  .line[data-kind='action'] .line-tools,
+  .line[data-kind='sound'] .line-tools {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: end;
+  }
+
+  .line[data-kind='sound'] .line-sound-mark {
+    display: none;
+  }
+
+  .speaker-trigger-line {
+    flex-direction: row;
+    gap: 10px;
+    width: auto;
+    padding: 2px 8px 2px 2px;
+    text-align: left;
+  }
+
+  .speaker-trigger-line > svg {
+    display: block;
+  }
+
+  .composer-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .composer-line .btn {
+    justify-self: start;
+  }
+
+  .step-strip-full {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .loose-shot-actions {
+    margin-left: -8px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Six labels still fit a phone: 12px words, abbreviated by the ellipsis if they must */
+  .scene-row .step-strip {
+    gap: 5px;
+  }
+}
+
+/* ---------------------------------------------------------------- touch: nothing waits for a pointer */
+
+@media (hover: none), (pointer: coarse) {
+  .line-tools,
+  .line-buttons,
+  .line-shot[data-empty='true'] {
+    opacity: 1;
+  }
+
+  .line-direction[data-empty='true'] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .line-direction input {
+    min-height: 32px;
+  }
+
+  .line-buttons .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .scenes :is(input:not([type='checkbox']), select) {
+    min-height: 44px;
+  }
+
+  .line-voice .voice-play {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-bar::after,
+  .voicing-bar i,
+  .line-direction,
+  .line-buttons,
+  .line-shot {
+    transition: none;
+  }
+
+  .step[data-changed='true'] .step-bar {
+    animation: none;
+    outline: 1px solid var(--ink);
+  }
+}

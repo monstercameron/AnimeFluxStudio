@@ -1,0 +1,51 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secrets and per-machine settings: never commit a key
+.env
+.env.*
+!.env.example
+studio-settings.json
+studio-settings.json.*.tmp
+*.pem
+*.key
+
+# The production database and everything made from it
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+backups/
+.backup/
+
+# Generated media: character sheets, voices, plates, renders, exported films
+/assets/*
+!/assets/README.md
+/exports/
+.cache/
+
+# Local model runtimes (tens of gigabytes; installed per machine)
+local-h3/
+local-stable-audio/*
+!local-stable-audio/sa3_worker.py
+__pycache__/
+*.pyc
+
+# Logs and scratch files
+logs/
+*.log
+*.tmp
+mcp_check_*.txt
+
+# Editors, agents and operating systems
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.codex/
+.claude/settings.local.json
+.claude/worktrees/
+.DS_Store
+Thumbs.db
+desktop.ini

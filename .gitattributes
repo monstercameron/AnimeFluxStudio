@@ -1,0 +1,16 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.webp binary
+*.mp4 binary
+*.wav binary
+*.mp3 binary
+*.sqlite binary
+
+# The demo site is built by `npm run demo:build`, not written by hand
+docs/demo/** linguist-generated=true
+docs/demo/data.json -diff
+docs/index.html linguist-generated=true
+docs/404.html linguist-generated=true

@@ -1,0 +1,299 @@
+/* ==========================================================================
+   The cast as a list to choose one member from (CharacterList.tsx).
+   Shared by every page that is about one character at a time, so a row looks
+   the same on all of them. Uses the shared tokens; nothing here is page-specific.
+   ========================================================================== */
+
+.character-list {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-height: calc(100dvh - var(--topbar-h) - 32px);
+}
+
+.character-list-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 10px 8px;
+}
+
+.character-list-heading h2 {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.character-list-heading span {
+  color: var(--kinari-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.character-list-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.character-list-panel[hidden] {
+  display: none;
+}
+
+/* Read by screen readers only */
+.character-list-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- search */
+
+.character-list-search {
+  position: relative;
+  display: block;
+  flex: none;
+  color: var(--kinari-3);
+}
+
+.character-list-search svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.character-list-search input {
+  width: 100%;
+  padding-left: 33px;
+}
+
+/* ---------------------------------------------------------------- rows */
+
+/* When the list outgrows the window it scrolls, and a rule marks each edge that has more beyond it */
+.character-list-rows {
+  display: grid;
+  gap: 2px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid transparent;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@supports (animation-timeline: scroll()) {
+  .character-list-rows {
+    animation: character-list-edges linear both;
+    animation-timeline: scroll(self);
+  }
+
+  @keyframes character-list-edges {
+    0% {
+      border-top-color: transparent;
+      border-bottom-color: var(--line-strong);
+    }
+    2%,
+    98% {
+      border-top-color: var(--line-strong);
+      border-bottom-color: var(--line-strong);
+    }
+    100% {
+      border-top-color: var(--line-strong);
+      border-bottom-color: transparent;
+    }
+  }
+}
+
+.character-list-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--r-control);
+}
+
+.character-list-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 10px 8px 11px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--kinari-2);
+  text-align: left;
+  transition: background 0.12s, color 0.12s;
+}
+
+.character-list-row:hover .character-list-item,
+.character-list-row:focus-within .character-list-item {
+  background: var(--sumi-2);
+  color: var(--kinari);
+}
+
+.character-list-row .character-list-item[aria-current] {
+  background: var(--sumi-3);
+  color: var(--kinari);
+  box-shadow: inset 2px 0 var(--celadon);
+}
+
+.character-list-item:focus-visible {
+  outline-offset: -2px;
+}
+
+.character-list-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.character-list-text b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.character-list-text small {
+  overflow: hidden;
+  color: var(--kinari-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-marked] > .character-list-text small {
+  color: var(--kinari-2);
+}
+
+/* The trailing mark: a small sign or a word */
+.character-list-meta {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--kinari-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.character-list-meta:empty {
+  display: none;
+}
+
+/* A row action waits until the row is pointed at or reached with the keyboard, then stands where the mark was */
+.character-list-action {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  display: flex;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.12s;
+}
+
+.character-list-row:hover .character-list-action,
+.character-list-row:focus-within .character-list-action {
+  opacity: 1;
+}
+
+/* While the action shows, the mark steps aside and the words stop short of it */
+.character-list-row:has(.character-list-action):is(:hover, :focus-within) .character-list-meta {
+  display: none;
+}
+
+.character-list-row:has(.character-list-action):is(:hover, :focus-within) .character-list-item {
+  padding-right: 44px;
+}
+
+.character-list-empty {
+  padding: 8px 10px;
+  color: var(--kinari-2);
+}
+
+.character-list-footer {
+  flex: none;
+  margin-top: 8px;
+}
+
+/* ---------------------------------------------------------------- folded: one row that opens the list */
+
+/* A plain block, so the opened list hangs from the row that opens it */
+.character-list[data-folded] {
+  position: relative;
+  top: auto;
+  display: block;
+  max-height: none;
+}
+
+.character-list-picker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px 8px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-panel);
+  background: var(--sumi-2);
+  color: var(--kinari);
+  text-align: left;
+  transition: background 0.12s;
+}
+
+.character-list-picker:hover,
+.character-list-picker[aria-expanded='true'] {
+  background: var(--sumi-3);
+}
+
+.character-list-chevron {
+  flex: none;
+  color: var(--kinari-2);
+  transition: transform 0.14s var(--ease);
+}
+
+.character-list-picker[aria-expanded='true'] .character-list-chevron {
+  transform: rotate(180deg);
+}
+
+.character-list[data-folded] .character-list-panel {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  max-height: min(480px, calc(100dvh - 220px));
+  margin-top: 6px;
+  padding: 12px 8px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-panel);
+  background: var(--sumi-2);
+  box-shadow: var(--shadow-pop);
+}
+
+.character-list[data-folded] .character-list-row:is(:hover, :focus-within) .character-list-item,
+.character-list[data-folded] .character-list-item[aria-current] {
+  background: var(--sumi-3);
+}
+
+/* Fingers: bigger targets, and no action that waits for a hover */
+@media (pointer: coarse), (hover: none) {
+  .character-list-action {
+    display: none;
+  }
+
+  .character-list-search input {
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,528 @@
+/* Shot list: the story as the requests the video model would be sent, read before any money is spent.
+   It is a document to read down, not a board to work on: one column, rules instead of cards, the price
+   of each shot set in the display face at the right edge where a ledger keeps its figures. Ochre marks
+   money (work that has not happened yet); celadon is kept for links and the chosen picture size. */
+
+.shotlist .workspace-inner {
+  max-width: 1080px;
+}
+
+.shotlist-summary {
+  margin-top: 8px;
+  color: var(--kinari-2);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.shotlist-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.shotlist-notice {
+  margin-bottom: 18px;
+  max-width: 76ch;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+.shotlist-empty {
+  max-width: 60ch;
+  margin-top: 28px;
+  font-size: 15px;
+}
+
+.shotlist a {
+  color: var(--celadon);
+  text-decoration: none;
+}
+
+.shotlist a:hover {
+  color: var(--celadon-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- totals */
+
+.shotlist-totals {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.5fr) repeat(4, minmax(110px, 1fr));
+  gap: 0 28px;
+  margin: 8px 0 0;
+  padding: 22px 0 20px;
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
+}
+
+.shotlist-total dt {
+  color: var(--kinari-3);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.shotlist-total dd {
+  margin: 6px 0 0;
+  color: var(--kinari);
+  font: 600 24px / 1.1 var(--font-display);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.shotlist-total p {
+  margin-top: 6px;
+  color: var(--kinari-3);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.shotlist-total-main dt {
+  color: var(--kinari-2);
+  font-size: 14px;
+}
+
+.shotlist-total-main dd {
+  color: var(--ochre);
+  font-size: clamp(36px, 4.6vw, 52px);
+  letter-spacing: -0.01em;
+}
+
+.shotlist-fineprint {
+  max-width: 78ch;
+  margin-top: 12px;
+  color: var(--kinari-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------- episodes and scenes */
+
+.shotlist-episode {
+  margin-top: 44px;
+}
+
+.shotlist-episode-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 20px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.shotlist-episode-head h2 {
+  font: 600 24px / 1.2 var(--font-display);
+}
+
+.shotlist-episode-head p {
+  color: var(--kinari-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shotlist-count {
+  margin-right: 12px;
+  color: var(--kinari-3);
+  font: 500 13px / 1 var(--font-ui);
+}
+
+.shotlist-scene {
+  margin-top: 22px;
+}
+
+.shotlist-scene h3 {
+  font: 600 17px / 1.3 var(--font-display);
+}
+
+.shotlist-shots {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------------------------------------------------------------- one shot */
+
+.shotlist-shot {
+  border-bottom: 1px solid var(--line);
+}
+
+.shotlist-shot summary {
+  display: grid;
+  grid-template-columns: 16px 26px minmax(0, 1fr) auto minmax(96px, auto);
+  align-items: center;
+  gap: 0 12px;
+  padding: 13px 4px 13px 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.shotlist-shot summary::-webkit-details-marker,
+.shotlist-prompt summary::-webkit-details-marker {
+  display: none;
+}
+
+.shotlist-shot summary:hover .shotlist-title strong {
+  color: var(--celadon-strong);
+}
+
+.shotlist-shot summary:focus-visible,
+.shotlist-prompt summary:focus-visible {
+  outline: 2px solid var(--celadon);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.shotlist-chevron {
+  color: var(--kinari-3);
+  transition: transform 0.14s var(--ease);
+}
+
+details[open] > summary > .shotlist-chevron {
+  transform: rotate(90deg);
+}
+
+.shotlist-number {
+  color: var(--kinari-3);
+  font: 600 18px / 1 var(--font-display);
+  font-variant-numeric: tabular-nums lining-nums;
+  text-align: right;
+}
+
+.shotlist-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.shotlist-title strong {
+  overflow: hidden;
+  color: var(--kinari);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shotlist-title span,
+.shotlist-takes {
+  color: var(--kinari-3);
+  font-size: 13px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.shotlist-takes {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.shotlist-price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  color: var(--ochre);
+  font: 600 20px / 1.1 var(--font-display);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.shotlist-price small {
+  margin-top: 3px;
+  color: var(--kinari-3);
+  font: 400 12px / 1 var(--font-ui);
+}
+
+.shotlist-body {
+  padding: 2px 0 20px 54px;
+}
+
+.shotlist-open-stage {
+  margin-top: 16px;
+}
+
+/* ---------------------------------------------------------------- one pass */
+
+.shotlist-pass {
+  margin-top: 12px;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--sumi-2);
+}
+
+.shotlist-pass-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.shotlist-pass-head h4 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.shotlist-pass-head p {
+  color: var(--kinari-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shotlist-pass-prices {
+  display: flex;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.shotlist-pass-prices span {
+  color: var(--kinari-3);
+}
+
+.shotlist-pass-prices span[data-current] {
+  color: var(--ochre);
+  font-weight: 600;
+}
+
+.shotlist-pass-prices small {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.shotlist-pass-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 32px;
+  margin-top: 6px;
+}
+
+.shotlist-col h5 {
+  margin: 14px 0 6px;
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.shotlist-none {
+  color: var(--kinari-3);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.shotlist-cuts,
+.shotlist-lines,
+.shotlist-notes,
+.shotlist-pictures {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shotlist-cuts li,
+.shotlist-lines li {
+  display: grid;
+  gap: 0 10px;
+  align-items: start;
+  padding: 4px 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.shotlist-cuts li {
+  grid-template-columns: 52px minmax(0, 1fr);
+}
+
+.shotlist-lines li {
+  grid-template-columns: 52px 24px minmax(0, 1fr);
+}
+
+.shotlist-cuts time,
+.shotlist-lines time {
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+.shotlist-cuts small {
+  display: block;
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.shotlist-lines b {
+  margin-right: 4px;
+  color: var(--kinari-2);
+  font-weight: 600;
+}
+
+.shotlist-nospeaker {
+  width: 24px;
+  height: 24px;
+}
+
+.shotlist-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 12px 10px;
+}
+
+.shotlist-pictures a {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sumi-0);
+  aspect-ratio: 16 / 10;
+}
+
+.shotlist-pictures a:hover {
+  border-color: var(--sheet-rule-strong);
+}
+
+.shotlist-pictures img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.shotlist-pictures span {
+  display: block;
+  margin-top: 5px;
+  color: var(--kinari-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.shotlist-pictures code {
+  display: block;
+  color: var(--celadon);
+  font: 500 12px / 1.4 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+.shotlist-notes li {
+  position: relative;
+  padding: 3px 0 3px 14px;
+  color: var(--kinari-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.shotlist-notes li::before {
+  position: absolute;
+  top: 12px;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ochre);
+  content: '';
+}
+
+/* ---------------------------------------------------------------- prompt */
+
+.shotlist-prompt {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.shotlist-prompt summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--kinari-2);
+  font-size: 14px;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+
+.shotlist-prompt summary:hover {
+  color: var(--kinari);
+}
+
+.shotlist-prompt summary small {
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.shotlist-copy {
+  float: right;
+  margin: -28px 0 0;
+}
+
+.shotlist-prompt pre {
+  clear: both;
+  max-height: 460px;
+  margin-top: 12px;
+  padding: 14px 16px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--sumi-0);
+  color: var(--kinari-2);
+  font: 400 13px / 1.6 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- narrow windows */
+
+@media (max-width: 900px) {
+  .shotlist-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 24px;
+  }
+
+  .shotlist-total-main {
+    grid-column: 1 / -1;
+  }
+
+  .shotlist-pass-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shotlist-body {
+    padding-left: 0;
+  }
+
+  .shotlist-pass-prices {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 620px) {
+  .shotlist-shot summary {
+    grid-template-columns: 16px 22px minmax(0, 1fr) auto;
+  }
+
+  .shotlist-takes {
+    grid-column: 3 / -1;
+    grid-row: 2;
+    text-align: left;
+  }
+
+  .shotlist-title strong {
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shotlist-chevron {
+    transition: none;
+  }
+}
+
+/* Printed for a review on paper: everything open, dark ink on white */
+@media print {
+  .shotlist-tools,
+  .shotlist-open-stage,
+  .shotlist-copy {
+    display: none;
+  }
+}

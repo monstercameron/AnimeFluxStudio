@@ -1,0 +1,624 @@
+/* Queue: everything handed to a service, from any window or agent, to be watched while it happens.
+   A calm page: what is being made as quiet cards, what waits as a numbered line, what is done as a
+   dated list. Celadon is the only accent; ochre is work under way and a gentle alert; beni is not
+   used here, since nothing on this page is destroyed by a failure. */
+
+.queue .workspace-inner {
+  max-width: 1040px;
+}
+
+.queue-summary {
+  margin-top: 8px;
+  color: var(--kinari-2);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.queue-notice {
+  margin-bottom: 18px;
+  max-width: 76ch;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+.queue-empty {
+  max-width: 56ch;
+  margin-top: 28px;
+  font-size: 15px;
+}
+
+/* ---------------------------------------------------------------- filters */
+
+.queue-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 8px;
+}
+
+.queue-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.queue-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--kinari-2);
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: left;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.queue-chip b {
+  color: var(--kinari-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-chip svg {
+  flex: none;
+  color: var(--kinari-3);
+}
+
+.queue-chip:hover {
+  background: var(--sumi-2);
+  color: var(--kinari);
+}
+
+.queue-chip[aria-pressed='true'] {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--celadon);
+  background: var(--celadon-dim);
+  color: var(--kinari);
+}
+
+.queue-chip[aria-pressed='true'] b,
+.queue-chip[aria-pressed='true'] svg {
+  color: var(--celadon);
+}
+
+.queue-scope {
+  margin-left: auto;
+}
+
+/* ---------------------------------------------------------------- sections */
+
+.queue-section {
+  margin-top: 40px;
+}
+
+.queue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 44px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.queue-head h2 {
+  font: 600 clamp(20px, 2.2vw, 26px) / 1.2 var(--font-display);
+  letter-spacing: 0.005em;
+}
+
+.queue-head > span {
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-agent,
+.queue-done-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- being made now */
+
+.queue-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queue-card {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--sumi-2);
+}
+
+.queue-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.queue-service {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--kinari-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.queue-service svg {
+  flex: none;
+  color: var(--ochre);
+}
+
+.queue-elapsed {
+  flex: none;
+  color: var(--kinari);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-kind {
+  margin-top: 8px;
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.queue-label {
+  font: 600 20px / 1.4 var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.queue-place {
+  color: var(--kinari-2);
+  font-size: 13px;
+}
+
+.queue-bar {
+  position: relative;
+  height: 4px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--sumi-4);
+}
+
+.queue-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  border-radius: inherit;
+  background: var(--ochre);
+  animation: queue-sweep 1.9s ease-in-out infinite;
+}
+
+/* How far it is, when the service says: the bar fills, and keeps still between answers */
+.queue-bar[data-known] i {
+  animation: none;
+  transition: width 0.6s var(--ease);
+}
+
+@keyframes queue-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(265%);
+  }
+}
+
+.queue-detail-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 21px;
+}
+
+.queue-detail {
+  min-width: 0;
+  color: var(--kinari-2);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.queue-percent {
+  flex: none;
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-card .queue-agent {
+  margin-top: 4px;
+}
+
+/* ---------------------------------------------------------------- waiting */
+
+.queue-waiting {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queue-wait {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 12px;
+  padding: 18px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.queue-wait-no {
+  color: var(--kinari-4);
+  font: 500 26px / 1.1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.queue-wait-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.queue-wait-label {
+  font: 600 17px / 1.4 var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.queue-wait-sub,
+.queue-done-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.queue-wait-sub > svg,
+.queue-done-sub > svg:first-child {
+  flex: none;
+  margin-right: -8px;
+}
+
+.queue-wait-detail {
+  color: var(--kinari-2);
+  font-size: 14px;
+}
+
+.queue-wait-time {
+  padding-top: 3px;
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- finished */
+
+.queue-day {
+  margin-top: 22px;
+}
+
+.queue-day-name {
+  margin-bottom: 4px;
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.queue-done-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queue-done {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 120px minmax(0, 220px);
+  align-items: start;
+  gap: 4px 14px;
+  padding: 14px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.queue-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--sumi-3);
+  color: var(--kinari-3);
+}
+
+.queue-mark[data-status='done'] {
+  background: var(--celadon-dim);
+  color: var(--celadon);
+}
+
+.queue-mark[data-status='failed'] {
+  background: rgba(216, 179, 106, 0.14);
+  color: var(--ochre);
+}
+
+.queue-done-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.queue-done-label {
+  margin: 0;
+  color: var(--kinari);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.queue-problem {
+  margin-top: 3px;
+  color: var(--kinari-2);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.queue-done-when {
+  display: grid;
+  justify-items: end;
+  gap: 1px;
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.queue-done-when span:first-child {
+  color: var(--kinari-2);
+}
+
+.queue-done-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 4px;
+  margin: -3px 0;
+}
+
+.queue-done-actions .btn {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.queue-more {
+  margin: 16px 0 0 -12px;
+}
+
+/* Clear finished: quiet until asked, and it asks right where it is */
+.queue-clear {
+  min-height: 30px;
+  margin-right: -10px;
+  font-size: 13px;
+}
+
+.queue-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.queue-confirm > p {
+  max-width: 54ch;
+  color: var(--kinari-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.queue-confirm > p span {
+  color: var(--kinari-3);
+}
+
+.queue-confirm-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.queue-confirm-actions .btn {
+  min-height: 30px;
+  font-size: 13px;
+}
+
+.queue-confirm-problem {
+  flex-basis: 100%;
+  color: var(--ochre);
+  font-size: 13px;
+  text-align: right;
+}
+
+/* ---------------------------------------------------------------- a change made while you watch */
+
+.queue-card[data-changed],
+.queue-wait[data-changed],
+.queue-done[data-changed] {
+  animation: queue-glow 2.4s var(--ease);
+}
+
+/* A quiet wash that fades, not a ring: the row stays in its place and simply brightens for a moment. */
+@keyframes queue-glow {
+  0% {
+    background-color: var(--celadon-dim);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.queue-card[data-changed] {
+  animation-name: queue-glow-card;
+}
+
+@keyframes queue-glow-card {
+  0% {
+    border-color: var(--celadon);
+  }
+  100% {
+    border-color: var(--line);
+  }
+}
+
+/* ---------------------------------------------------------------- narrow windows */
+
+@media (max-width: 960px) {
+  .queue-done {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
+
+  .queue-done-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+    margin: 2px 0 0 -10px;
+  }
+}
+
+@media (max-width: 720px) {
+  .queue-section {
+    margin-top: 32px;
+  }
+
+  .queue-scope {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  /* One row you can swipe along, rather than a wall of buttons */
+  .queue-chips {
+    flex-wrap: nowrap;
+    width: calc(100% + 32px);
+    margin: 0 -16px;
+    padding: 2px 16px 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .queue-chip {
+    flex: none;
+  }
+
+  .queue-scope button {
+    min-height: 36px;
+  }
+
+  .queue-card {
+    padding: 16px 16px 18px;
+  }
+
+  .queue-label {
+    font-size: 18px;
+  }
+
+  .queue-wait {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    padding: 16px 2px;
+  }
+
+  .queue-wait-no {
+    font-size: 22px;
+  }
+
+  .queue-done {
+    grid-template-columns: 28px minmax(0, 1fr);
+    padding: 14px 2px;
+  }
+
+  .queue-done-when {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex;
+    flex-wrap: wrap;
+    justify-items: start;
+    gap: 0 14px;
+    text-align: left;
+  }
+
+  .queue-done-actions {
+    grid-column: 2;
+  }
+
+  .queue-confirm {
+    justify-content: flex-start;
+  }
+
+  .queue-confirm-problem {
+    text-align: left;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .queue-chip {
+    min-height: 40px;
+  }
+
+  .queue-done-actions .btn,
+  .queue-clear,
+  .queue-confirm-actions .btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No sweep: a still, quiet bar says "working" without moving */
+  .queue-bar:not([data-known]) i {
+    width: 100%;
+    animation: none;
+    opacity: 0.3;
+  }
+
+  .queue-bar[data-known] i {
+    transition: none;
+  }
+
+  .queue-card[data-changed],
+  .queue-wait[data-changed],
+  .queue-done[data-changed] {
+    animation: none;
+    outline: 1px solid var(--celadon);
+    outline-offset: -1px;
+  }
+}

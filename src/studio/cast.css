@@ -1,0 +1,941 @@
+/* ==========================================================================
+   Cast: the shared character list down the side, one character's profile as a document.
+   The page scrolls as a whole; the list and the profile heading stay in view.
+   Everything here is scoped under .cast and uses the shared tokens and controls.
+   ========================================================================== */
+
+.cast {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.cast .workspace-heading {
+  align-items: center;
+}
+
+.cast-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  white-space: nowrap;
+}
+
+/* The same split as Voices: a list of the cast, then one member's panel */
+.cast-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 26%) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+
+/* ---------------------------------------------------------------- shared bits */
+
+.cast .field > span {
+  font-size: 13px;
+}
+
+/* The shared field styles do not reach password inputs, so match them here */
+.cast input[type='password'] {
+  min-height: 32px;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--sumi-0);
+  color: var(--kinari);
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.cast-spin {
+  animation: cast-spin 0.9s linear infinite;
+}
+
+@keyframes cast-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------------------------------------------------------------- avatar */
+
+/* The shared portrait, with room for the lock mark on its corner */
+.cast-avatar {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.cast-avatar-lock {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--sumi-0);
+  color: var(--kinari);
+}
+
+.cast-avatar-large .cast-avatar-lock {
+  width: 22px;
+  height: 22px;
+}
+
+/* ---------------------------------------------------------------- in the character list */
+
+/* The list itself is the shared CharacterList; these are the two things Cast puts in its rows */
+.cast-list-lock {
+  display: inline-flex;
+}
+
+.cast .cast-bin:hover,
+.cast .cast-bin:focus-visible {
+  background: color-mix(in srgb, var(--beni) 14%, transparent);
+  color: var(--beni);
+}
+
+/* ---------------------------------------------------------------- asking before removing */
+
+.cast-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px 12px;
+}
+
+.cast-confirm p {
+  flex: 1 1 100%;
+  color: var(--kinari);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.cast-confirm-answers {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---------------------------------------------------------------- profile */
+
+.cast-profile {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--sumi-2);
+}
+
+.cast-profile-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(28px, 6vw, 64px);
+  color: var(--kinari-2);
+}
+
+.cast-profile-empty h2 {
+  color: var(--kinari);
+  font: 600 24px/1.2 var(--font-display);
+}
+
+.cast-profile-empty > p {
+  max-width: 54ch;
+  line-height: 1.6;
+}
+
+/* Name and the two things you do with a character: stays put while the document scrolls under it */
+.cast-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 16px clamp(18px, 2.6vw, 32px);
+  border-bottom: 1px solid var(--line);
+  border-radius: calc(var(--r-panel) - 1px) calc(var(--r-panel) - 1px) 0 0;
+  background: var(--sumi-2);
+}
+
+.cast-head-text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.cast-head h2 {
+  color: var(--kinari);
+  font: 600 clamp(22px, 2vw, 26px) / 1.2 var(--font-display);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.cast-head-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  margin-top: 4px;
+}
+
+.cast-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--kinari-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.cast-state svg {
+  flex: none;
+}
+
+.cast-state-draft {
+  color: var(--ochre);
+}
+
+.cast-head-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.cast-head .cast-alert {
+  flex: 1 1 100%;
+}
+
+.cast-body {
+  padding: 0 clamp(18px, 2.6vw, 32px) clamp(4px, 1vw, 14px);
+}
+
+.cast-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+
+.cast-body > .cast-section:first-of-type {
+  border-top: 0;
+}
+
+.cast-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.cast-section-head > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--kinari-2);
+  font-size: 13px;
+}
+
+.cast-section h3 {
+  color: var(--kinari);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+/* Deleting sits at the very end of the profile, where the roster rows carry no bin */
+.cast-foot {
+  display: none;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+
+.cast-foot .cast-confirm {
+  padding: 0;
+}
+
+.cast-lede {
+  max-width: 78ch;
+  margin-top: -8px;
+  color: var(--kinari-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.cast-fold-body > .cast-lede,
+.cast-history > .cast-lede {
+  margin-top: 0;
+}
+
+/* ---------------------------------------------------------------- fields */
+
+.cast-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 24px;
+}
+
+.cast-wide {
+  grid-column: 1 / -1;
+}
+
+/* Text boxes are as tall as what is written in them */
+.cast-area {
+  field-sizing: content;
+  min-height: 78px;
+  padding-block: 8px;
+  line-height: 1.55;
+  resize: none;
+}
+
+.cast-prompt {
+  max-height: 320px;
+  color: var(--kinari-2);
+  font-size: 13px;
+}
+
+/* A locked character is read, not edited */
+.cast-read p {
+  color: var(--kinari);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cast-read .cast-read-empty {
+  color: var(--kinari-3);
+}
+
+.cast-cloak {
+  align-self: flex-start;
+  color: var(--kinari);
+}
+
+p.cast-cloak {
+  color: var(--kinari-2);
+}
+
+.cast-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding-top: 3px;
+}
+
+.cast-swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  color: var(--kinari-2);
+  font-size: 13px;
+}
+
+label.cast-swatch {
+  cursor: pointer;
+}
+
+/* The fill is the colour itself, which comes from the character */
+.cast-swatch-chip {
+  position: relative;
+  display: block;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: border-color 0.12s, outline-color 0.12s;
+}
+
+label.cast-swatch:hover .cast-swatch-chip {
+  border-color: var(--kinari-2);
+}
+
+.cast-swatch-chip:focus-within {
+  outline-color: var(--celadon);
+}
+
+.cast-swatch-chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- concept pictures */
+
+.cast .cast-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.cast .cast-views button {
+  flex: 1 1 auto;
+  min-height: 32px;
+}
+
+.cast-views small {
+  margin-left: 7px;
+  color: var(--kinari-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Quiet until a file is held over it */
+.cast-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: var(--r-control);
+  outline: 1px dashed transparent;
+  outline-offset: 8px;
+  transition: outline-color 0.12s, background 0.12s;
+}
+
+.cast-drop[data-over] {
+  outline-color: var(--celadon);
+  background: var(--celadon-dim);
+}
+
+.cast-drop-note {
+  color: var(--celadon);
+  font-weight: 500;
+}
+
+.cast-empty {
+  color: var(--kinari-2);
+  line-height: 1.6;
+}
+
+.cast-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cast-shot {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--sumi-1);
+  transition: border-color 0.12s;
+}
+
+.cast-shot[data-ticked] {
+  border-color: var(--celadon);
+}
+
+.cast-shot img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: calc(var(--r-control) - 1px) calc(var(--r-control) - 1px) 0 0;
+  object-fit: cover;
+  object-position: center top;
+}
+
+.cast-shot-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 5px 0 11px;
+  font-size: 13px;
+}
+
+/* The question covers the foot of the picture, so the tiles around it do not move */
+.cast-shot .cast-confirm {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-top: 1px solid var(--line-strong);
+  border-radius: 0 0 calc(var(--r-control) - 1px) calc(var(--r-control) - 1px);
+  background: var(--sumi-3);
+}
+
+.cast-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cast-hint {
+  flex: 1 1 100%;
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.cast-hint a {
+  color: var(--celadon);
+  text-underline-offset: 3px;
+}
+
+.cast-settings-note {
+  margin-top: 10px;
+}
+
+.cast-upload {
+  position: relative;
+  cursor: pointer;
+}
+
+.cast-upload:focus-within {
+  outline: 2px solid var(--celadon);
+  outline-offset: 2px;
+}
+
+.cast-upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- reference sheet */
+
+.cast-sheet {
+  margin: 0;
+}
+
+.cast-sheet-well {
+  display: flex;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--sumi-0);
+  overflow: hidden;
+}
+
+/* Exactly the size of the picture, so a point on it is a fraction of its width and height */
+.cast-sheet-frame {
+  position: relative;
+  max-width: 100%;
+}
+
+.cast-sheet-frame img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 560px;
+}
+
+.cast-sheet figcaption {
+  margin-top: 10px;
+  color: var(--kinari-2);
+  font-size: 13px;
+}
+
+/* Choosing the face: the sheet takes a click, and a frame shows what the portrait will hold */
+.cast-face-target {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: crosshair;
+}
+
+.cast-face-target:focus-visible {
+  outline-offset: -2px;
+}
+
+.cast-face-frame {
+  position: absolute;
+  aspect-ratio: 1;
+  border: 2px solid var(--celadon);
+  border-radius: 30%;
+  outline: 2000px solid color-mix(in srgb, var(--sumi-0) 55%, transparent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.cast-face {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.cast-face p {
+  flex: 1 1 220px;
+  color: var(--kinari-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cast-refs {
+  display: grid;
+  gap: 10px;
+}
+
+.cast-refs p {
+  color: var(--kinari-2);
+  font-size: 13px;
+}
+
+.cast-refs ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cast-refs li {
+  display: grid;
+  gap: 5px;
+  width: 76px;
+  color: var(--kinari-2);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.cast-refs img {
+  display: block;
+  width: 76px;
+  height: 76px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  object-fit: cover;
+  object-position: center top;
+}
+
+.cast-make {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 24px;
+}
+
+.cast-make > .field:first-child {
+  flex: 0 1 300px;
+}
+
+.cast-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.cast-note .field {
+  flex: 1 1 240px;
+}
+
+/* ---------------------------------------------------------------- folded tooling */
+
+.cast-fold summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-left: -8px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--r-control);
+  color: var(--kinari-2);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s, color 0.12s;
+}
+
+.cast-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.cast-fold summary:hover {
+  background: var(--sumi-3);
+  color: var(--kinari);
+}
+
+.cast-fold-mark {
+  flex: none;
+  transition: transform 0.14s var(--ease);
+}
+
+.cast-fold[open] > summary .cast-fold-mark {
+  transform: rotate(90deg);
+}
+
+.cast-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 8px 0 4px 7px;
+  padding: 2px 0 2px 20px;
+  border-left: 1px solid var(--line);
+}
+
+/* Folds that follow one another sit close, as one list */
+.cast-section > .cast-fold ~ .cast-fold {
+  margin-top: -10px;
+}
+
+.cast-history {
+  gap: 6px;
+}
+
+.cast-history > .cast-fold ~ .cast-fold {
+  margin-top: 0;
+}
+
+.cast-history .cast-section-head {
+  margin-bottom: 10px;
+}
+
+/* ---------------------------------------------------------------- design history */
+
+.cast-trail {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cast-trail li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.cast-trail li:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.cast-trail img {
+  display: block;
+  width: 76px;
+  height: 95px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  object-fit: cover;
+  object-position: center top;
+}
+
+.cast-trail-text {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cast-trail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.cast-trail-title b {
+  color: var(--kinari);
+  font-weight: 500;
+}
+
+.cast-trail-title span {
+  color: var(--kinari-3);
+  font-size: 13px;
+}
+
+.cast-trail-prompt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--kinari-2);
+  font-size: 13px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.cast-trail-warn {
+  color: var(--ochre);
+}
+
+.cast-trail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- messages */
+
+.cast-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 70ch;
+  color: var(--kinari-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Kept in the page while empty, so a screen reader hears the next message */
+.cast-status:not([data-shown]) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.cast-status svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--celadon);
+}
+
+.cast-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 4px 4px 14px;
+  border-left: 2px solid var(--beni);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--beni) 10%, transparent);
+  color: var(--kinari);
+}
+
+.cast-alert p {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- narrower windows */
+
+@media (max-width: 1100px) {
+  .cast-layout {
+    gap: 20px;
+  }
+}
+
+/* One column: the character list folds into a picker (CharacterList's foldAt), then the profile */
+@media (max-width: 860px) {
+  .cast-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .cast-head {
+    position: static;
+  }
+}
+
+/* Where the list shows no bin (folded, or no hover to reveal one), delete is at the foot of the profile */
+@media (max-width: 860px), (pointer: coarse), (hover: none) {
+  .cast-foot {
+    display: block;
+  }
+}
+
+@media (max-width: 560px) {
+  .cast-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cast-head {
+    padding: 16px;
+  }
+
+  .cast-body {
+    padding: 0 16px 8px;
+  }
+
+  .cast-head-actions {
+    flex: 1 1 100%;
+  }
+
+  .cast-head-actions .btn {
+    flex: 1;
+  }
+
+  .cast-fold-body {
+    margin-left: 0;
+    padding-left: 14px;
+  }
+
+  .cast-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .cast-shot-foot {
+    padding-left: 9px;
+    gap: 0;
+  }
+
+  /* Stacked, with the quiet button's label in line with the tick box above it */
+  .cast-trail-actions {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .cast-trail-actions .btn {
+    margin-left: -12px;
+  }
+}
+
+/* Fingers: bigger targets, and nothing that waits for a hover */
+@media (pointer: coarse), (hover: none), (max-width: 560px) {
+  .cast .btn,
+  .cast .seg button,
+  .cast-fold summary,
+  .cast .check,
+  .cast :is(input[type='text'], input[type='search'], input[type='password'], select) {
+    min-height: 44px;
+  }
+
+  .cast .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cast-shot {
+    grid-template-rows: auto 48px;
+  }
+
+  .cast-swatch-chip {
+    width: 44px;
+    height: 44px;
+  }
+}
