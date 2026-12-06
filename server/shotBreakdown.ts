@@ -1,5 +1,5 @@
 // Gathers what the shot list needs for every shot of the series the call is in: the shot, its voiced
-// lines, the pictures on disk that would go with each pass, and what its takes have cost so far.
+// lines, the pictures on disk that would go with each pass, its takes and guides, and what they have cost so far.
 // The list itself is built by src/core/shotBreakdown.ts. This only reads: nothing is sent or generated.
 import type { AnimeBonesDB } from './db';
 import { getBoard } from './scenes';
@@ -28,19 +28,28 @@ function oneShot(db: AnimeBonesDB, shotId: string): BreakdownShot | null {
     .map((t) => ({ start: t.startTime, end: t.startTime + t.durationSec, characterId: t.characterId, text: t.textOrPrompt }));
   const renders = db.listVideoRenders(shotId);
   // Counted the way the Screening export dialog counts spend: anything that reached the model
-  const spentUsd = renders.reduce(
-    (sum, r) =>
-      r.status === 'exported' || r.status === 'failed'
-        ? sum
-        : sum + (r.actualCostUsd ?? r.estimatedCostUsd ?? estimateVideoCostUsd(r.backend, r.resolution, r.durationSec)),
-    0
-  );
+  const costOf = (r: (typeof renders)[number]) => r.actualCostUsd ?? r.estimatedCostUsd ?? estimateVideoCostUsd(r.backend, r.resolution, r.durationSec);
+  const spentUsd = renders.reduce((sum, r) => (r.status === 'exported' || r.status === 'failed' ? sum : sum + costOf(r)), 0);
   return breakdownShot(shotId, shot, {
     lines,
     picturesFor: (start, end) =>
       resolveShotReferenceImages(db, shotId, { start, end }).map((r) => ({ kind: r.kind, label: r.label, imageUrl: r.imageUrl, actorId: r.actorId })),
     spentUsd,
     takes: renders.filter((r) => r.status === 'completed').length,
+    renders: renders.map((r) => ({
+      id: r.id,
+      status: r.status === 'exported' ? 'failed' : r.status,
+      guideOnly: r.status === 'exported',
+      videoUrl: r.status === 'completed' ? r.outputUrl : null,
+      guideUrl: r.guideUrl || null,
+      tier: r.backend,
+      resolution: r.resolution,
+      lengthSec: r.durationSec,
+      costUsd: r.status === 'failed' || r.status === 'exported' ? 0 : costOf(r),
+      createdAt: r.createdAt,
+      prompt: r.prompt,
+      segmentStart: r.segmentStart ?? null,
+    })),
   });
 }
 

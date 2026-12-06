@@ -55,7 +55,7 @@ export const seedanceModule: McpToolModule = {
       {
         title: 'Get Shot List',
         description:
-          'The whole story of the current series as a shot list for review before any spend: every shot in story order as the passes it would be sent in, with the length of each pass, its camera cuts, spoken lines, reference pictures and estimated cost at 480p, 720p and 1080p, plus totals and what has been spent so far. Reads only; sends nothing. Prompts are long, so they are left out unless includePrompts is true. format "markdown" returns one document for a person to read.',
+          'The whole story of the current series as a shot list for review before any spend: every shot in story order as the passes it would be sent in, with the length of each pass, its camera cuts, spoken lines, reference pictures and estimated cost at 480p, 720p and 1080p, the takes and guide video already made of it and whether a clip is still needed, plus totals and what has been spent so far. Reads only; sends nothing. Prompts are long, so they are left out unless includePrompts is true. format "markdown" returns one document for a person to read.',
         inputSchema: {
           includePrompts: z.boolean().default(false).describe('Include the full prompt text of every pass'),
           format: z.enum(['json', 'markdown']).default('json').describe('"markdown" returns the list as a document with the prompts in full'),

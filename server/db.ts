@@ -79,6 +79,8 @@ export interface VideoRenderRecord {
   estimatedCostUsd: number;
   actualCostUsd: number | null;
   createdAt: number;
+  /** Where in the shot this take starts, in seconds, when it paints one part of a long shot. Takes made before this was kept have none. */
+  segmentStart?: number | null;
 }
 
 export interface AudioTrackRecord {
@@ -507,6 +509,10 @@ export class AnimeBonesDB {
     if (!vrCols.some((c) => c.name === 'actual_cost_usd')) {
       this.db.exec('ALTER TABLE video_renders ADD COLUMN actual_cost_usd REAL');
       log.info('db.migrated', { table: 'video_renders', column: 'actual_cost_usd' });
+    }
+    if (!vrCols.some((c) => c.name === 'segment_start')) {
+      this.db.exec('ALTER TABLE video_renders ADD COLUMN segment_start REAL');
+      log.info('db.migrated', { table: 'video_renders', column: 'segment_start' });
     }
     const actorCols = this.db.prepare('PRAGMA table_info(actors)').all() as Array<{ name: string }>;
     const actorColNames = new Set(actorCols.map((c) => c.name));
@@ -1200,6 +1206,7 @@ export class AnimeBonesDB {
       estimatedCostUsd: Number(r.estimated_cost_usd ?? 0),
       actualCostUsd: r.actual_cost_usd != null ? Number(r.actual_cost_usd) : null,
       createdAt: Number(r.created_at),
+      segmentStart: r.segment_start != null ? Number(r.segment_start) : null,
     }));
   }
 
@@ -1246,8 +1253,8 @@ export class AnimeBonesDB {
         INSERT INTO video_renders (
           id, shot_id, backend, status, prompt, guide_url, guide_path,
           output_url, output_path, workflow_path, draft_id, resolution, duration_sec,
-          estimated_cost_usd, actual_cost_usd, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          estimated_cost_usd, actual_cost_usd, created_at, segment_start
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           status=excluded.status, output_url=excluded.output_url,
           output_path=excluded.output_path, workflow_path=excluded.workflow_path,
@@ -1271,7 +1278,8 @@ export class AnimeBonesDB {
         rec.durationSec,
         rec.estimatedCostUsd ?? 0,
         rec.actualCostUsd ?? null,
-        rec.createdAt
+        rec.createdAt,
+        rec.segmentStart ?? null
       );
     log.info('render.saved', {
       renderId: rec.id,

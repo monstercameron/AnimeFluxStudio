@@ -1,6 +1,6 @@
 import { DEMO_NOTICE, IS_DEMO } from './core/demoBase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, Share } from 'lucide-react';
+import { Share } from 'lucide-react';
 import { clampBoneRotation } from './core/anatomy';
 import { getFxMacroDef } from './core/fxMacros';
 import { evaluateActorPose, shotFrameTime } from './core/playback';
@@ -26,8 +26,8 @@ import { CharacterCreatorPage } from './studio/CharacterCreatorPage';
 import { StoryPage } from './studio/StoryPage';
 import { ScenesPage } from './studio/scenes/ScenesPage';
 import { QueuePage } from './studio/queue/QueuePage';
-import { QueueNavCount } from './studio/queue/QueueNavCount';
 import { ShotMenu } from './studio/ShotMenu';
+import { NAV_FOLDS_BELOW, StudioNav, type Page } from './studio/StudioNav';
 import { GalleryPage } from './studio/GalleryPage';
 import { VideoEditor } from './studio/VideoEditor';
 import { SettingsPage } from './studio/settings/SettingsPage';
@@ -70,26 +70,8 @@ const log = createClientLogger('stage');
 // What the stage shows until the series' own shot has loaded
 const initialShot = (): ShotState => (onFirstShot() ? createSamuraiDuelShot() : createBlankShot(''));
 
-type Page = 'stage' | 'cast' | 'story' | 'scenes' | 'voices' | 'sound' | 'shots' | 'queue' | 'gallery' | 'editor' | 'settings';
 type SyncState = 'loading' | 'saved' | 'saving' | 'offline';
 type ActorTrack = ShotState['actors'][number];
-
-// In the order a series is made: story, cast, scenes and script, voices, blocking, sound, the shot list
-// (what each shot will ask the video model for, and its price, read before any spend), video, then polish.
-// `apart` marks the first of the utilities (Queue, Gallery, Settings), set a little away from the rest.
-const PAGES: Array<{ id: Page; label: string; apart?: boolean }> = [
-  { id: 'story', label: 'Writers’ room' },
-  { id: 'cast', label: 'Cast' },
-  { id: 'scenes', label: 'Scenes' },
-  { id: 'voices', label: 'Voices' },
-  { id: 'stage', label: 'Screening' },
-  { id: 'sound', label: 'Sound' },
-  { id: 'shots', label: 'Shot list' },
-  { id: 'editor', label: 'Video editor' },
-  { id: 'queue', label: 'Queue', apart: true },
-  { id: 'gallery', label: 'Gallery' },
-  { id: 'settings', label: 'Settings' },
-];
 
 /** Pages that work on one shot at a time, and so show which shot that is. */
 const SHOT_PAGES: Page[] = ['stage', 'voices', 'sound'];
@@ -237,9 +219,8 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
   const [helpOpen, setHelpOpen] = useState(false);
   const [idle, setIdle] = useState(false);
   const narrow = useMediaQuery('(max-width: 860px)');
-  // Ten tabs need more room than the rest of the studio does: they fold into a menu a little sooner.
-  // On the stage the status, history and Export sit beside them, so the fold comes sooner still.
-  const foldNav = useMediaQuery(page === 'stage' ? '(max-width: 1420px)' : '(max-width: 1120px)');
+  // The tabs fold into a menu at one width on every page (see StudioNav), so the nav never changes from page to page
+  const foldNav = useMediaQuery(NAV_FOLDS_BELOW);
   const [history, setHistory] = useState<ShotHistory | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [ikHandlesOn, setIkHandlesOn] = useState(true);
@@ -1012,7 +993,6 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
           : 'Saved';
   // On a phone the folded strip stays folded while editing, so the picture keeps its room
   const sheetOpen = narrow ? sheetDetail && !editing : editing || sheetDetail;
-  const currentPage = PAGES.find((p) => p.id === page) ?? PAGES.find((p) => p.id === 'stage')!;
 
   onIkPoseCommitRef.current = (actorId, limb, solvedPose) => {
     setSelectedActorId(actorId);
@@ -1045,6 +1025,36 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
     }, `Snapped two-hand grip for ${actorShortName()} ${atPlayhead()}`);
   };
 
+  // The stage's own tools: whether the shot is saved, undo and the recent changes, and Export. Beside the
+  // tabs there is no room for them, and the tabs are the same on every page, so on a wide window they sit
+  // on the picture's top edge; once the tabs have folded into their menu they move up into the top bar.
+  const toolsOnPicture = !(narrow || foldNav);
+  const stageTools = (
+    <>
+      <span
+        className={`status status-${remoteChange ? 'remote' : sync}`}
+        role="status"
+        data-tip={sync === 'offline' ? 'The studio server isn’t reachable. Changes made now are not saved.' : undefined}
+        data-tip-side="bottom"
+      >
+        <i aria-hidden="true" />
+        {statusText}
+      </span>
+      <Activity
+        history={history}
+        busy={historyBusy || sync === 'saving'}
+        onUndo={undo}
+        onRedo={redo}
+        onRestore={restore}
+        onOpen={refreshHistory}
+        describe={describe}
+      />
+      <button className="btn" onClick={() => setExportOpen(true)}>
+        <Share size={14} /> Export
+      </button>
+    </>
+  );
+
   return (
     <div className={`app${theater && onStage ? ' theater' : ''}${idle ? ' idle' : ''}`}>
       <TooltipLayer />
@@ -1055,72 +1065,14 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
         </a>
         {seriesMenu}
         {SHOT_PAGES.includes(page) && <ShotMenu />}
-        {narrow || foldNav ? (
-          <Popover
-            label="Studio pages"
-            align="start"
-            triggerClassName="btn btn-quiet nav-menu"
-            trigger={
-              <>
-                <Menu size={15} /> {currentPage.label}
-                <QueueNavCount />
-              </>
-            }
-            panelClassName="nav-panel"
-          >
-            {(close) => (
-              <nav className="nav-list" aria-label="Studio">
-                {PAGES.map((p) => (
-                  <a key={p.id} href={pageHref(p.id)} aria-current={p.id === page ? 'page' : undefined} className={p.apart ? 'nav-apart' : undefined} onClick={close}>
-                    {p.label}
-                    {p.id === 'queue' && <QueueNavCount />}
-                  </a>
-                ))}
-              </nav>
-            )}
-          </Popover>
-        ) : (
-          <nav className="nav" aria-label="Studio">
-            {PAGES.map((p) => (
-              <a key={p.id} href={pageHref(p.id)} aria-current={p.id === page ? 'page' : undefined} className={p.apart ? 'nav-apart' : undefined}>
-                {p.label}
-                {p.id === 'queue' && <QueueNavCount />}
-              </a>
-            ))}
-          </nav>
-        )}
+        <StudioNav page={page} folded={narrow || foldNav} />
         <div className="topbar-end">
           {IS_DEMO && (
             <span className="demo-chip" title={DEMO_NOTICE}>
               Read-only demo
             </span>
           )}
-          {onStage && (
-            <>
-              {/* The other pages save their own work and say so themselves */}
-              <span
-                className={`status status-${remoteChange ? 'remote' : sync}`}
-                role="status"
-                data-tip={sync === 'offline' ? 'The studio server isn’t reachable. Changes made now are not saved.' : undefined}
-                data-tip-side="bottom"
-              >
-                <i aria-hidden="true" />
-                {statusText}
-              </span>
-              <Activity
-                history={history}
-                busy={historyBusy || sync === 'saving'}
-                onUndo={undo}
-                onRedo={redo}
-                onRestore={restore}
-                onOpen={refreshHistory}
-                describe={describe}
-              />
-              <button className="btn" onClick={() => setExportOpen(true)}>
-                <Share size={14} /> Export
-              </button>
-            </>
-          )}
+          {onStage && !toolsOnPicture && stageTools}
         </div>
       </header>
 
@@ -1139,6 +1091,7 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
               <p>{shot.environmentName}</p>
               {episode && run && <EpisodeTime run={run} playhead={playhead} duration={shot.duration} />}
             </div>
+            {toolsOnPicture && <div className="picture-tools">{stageTools}</div>}
             <Slate shot={shot} cuts={cuts} playhead={playhead} hud={hud} />
             <ChangeNotice
               notice={remoteChange && !remoteChange.shown ? remoteChange.notice : null}

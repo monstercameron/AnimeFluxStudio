@@ -33,7 +33,7 @@ npm run demo:preview
 3. Speak the dialogue. Each line is generated with the character's voice, or recorded and imported as a take.
 4. Block the shots. Pose the rigs and set the camera cuts for each shot on the Screening page.
 5. Add sound. Sound effects and music are generated or imported on the Sound page.
-6. Read the shot list. The Shot list page shows the whole story as the requests the video model would be sent: each shot's passes, prompts, reference pictures and estimated cost at 480p, 720p and 1080p, with a total. It sends nothing, so you can review the spend before any of it happens.
+6. Read the shot list. The Shot list page shows the whole story as the requests the video model would be sent: each shot's passes, prompts, reference pictures and estimated cost at 480p, 720p and 1080p, with a total. Each pass plays the takes already made of it and the guide they were painted over, and the passes with no finished take are gathered at the top as the clips still needed. It sends nothing, so you can review the spend before any of it happens.
 7. Generate the takes. The studio writes the Seedance prompt, chooses the reference pictures and exports a guide video for each shot. The take is then generated on fal.ai, or on this computer with MiniMax H3.
 8. Cut the episode. The Video editor assembles the takes, mixes the stems, masters the loudness and encodes the file.
 

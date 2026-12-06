@@ -637,6 +637,7 @@ async function runAnimeVideoJob(
         estimatedCostUsd: 0,
         actualCostUsd: 0,
         createdAt: Date.now(),
+        segmentStart: opts.segmentStart ?? null,
       };
       db.saveVideoRender(initialRec);
 
@@ -1032,6 +1033,7 @@ async function runAnimeVideoJob(
     estimatedCostUsd: estimateVideoCostUsd(opts.backend, targetRes, targetDur),
     actualCostUsd: null,
     createdAt: Date.now(),
+    segmentStart: opts.segmentStart ?? null,
   };
   db.saveVideoRender(initialRec);
 

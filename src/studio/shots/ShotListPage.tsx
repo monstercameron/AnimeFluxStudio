@@ -1,6 +1,8 @@
 // Shot list: the whole story as the requests the video model would be sent, for review before any spend.
 // Every shot is listed in story order with its passes, and each pass with its camera cuts, spoken lines,
-// reference pictures, prompt and price. The page reads; it has no button that sends or generates anything.
+// reference pictures, prompt and price, and plays what has been made of it: its takes, and the guide they
+// were painted over. Passes with no finished take are marked and gathered at the top as the clips still
+// needed. The page reads; it has no button that sends or generates anything.
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronRight, Copy } from 'lucide-react';
 import { createClientLogger } from '../../core/clientLog';
@@ -13,6 +15,7 @@ import {
   type BreakdownPass,
   type BreakdownResolution,
   type BreakdownShot,
+  type BreakdownTake,
 } from '../../core/shotBreakdown';
 import { formatUsd } from '../../core/videoPricing';
 import { enterShot } from '../../core/sqliteClient';
@@ -44,6 +47,16 @@ function storedPrice(): PriceAt {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const shotPrice = (shot: BreakdownShot, at: PriceAt) => (at === 'set' ? shot.estimateUsd : shot.cost[at]);
 const passPrice = (shot: BreakdownShot, pass: BreakdownPass, at: PriceAt) => pass.cost[at === 'set' ? shot.resolution : at];
+const passName = (pass: BreakdownPass) => (pass.total > 1 ? `Pass ${pass.index} of ${pass.total}` : 'The whole shot');
+const whenMade = (at: number) => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** What a shot's row says about its clips: how many are still to be made, or what the takes cost. */
+function clipsNote(shot: BreakdownShot): string {
+  const total = shot.passes.length;
+  if (shot.passesNeeded === 0) return `${plural(shot.takes, 'take', 'takes')} · ${formatUsd(shot.spentUsd)} spent`;
+  if (total === 1) return 'Clip needed';
+  return shot.passesNeeded === total ? `${total} clips needed` : `${shot.passesNeeded} of ${total} clips needed`;
+}
 
 /** Copies text and shows a tick for a moment. Says so if the browser refuses. */
 function useCopy() {
@@ -96,6 +109,19 @@ export const ShotListPage: React.FC = () => {
       else now.delete(shotId);
       return now;
     });
+
+  // The clips the film still needs: every pass with no finished take, in story order
+  const needed = useMemo(
+    () =>
+      (breakdown?.episodes ?? []).flatMap((e) =>
+        e.scenes.flatMap((scene) => scene.shots.flatMap((shot) => shot.passes.filter((p) => p.needed).map((pass) => ({ scene, shot, pass }))))
+      ),
+    [breakdown]
+  );
+  const showShot = (shotId: string) => {
+    toggle(shotId, true);
+    window.requestAnimationFrame(() => document.getElementById(`shot-${shotId}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
 
   const totals = breakdown?.totals;
   const total = totals ? (priceAt === 'set' ? totals.estimateUsd : totals.cost[priceAt]) : 0;
@@ -174,6 +200,50 @@ export const ShotListPage: React.FC = () => {
               every extra take of a pass costs the same again.
             </p>
 
+            <section className="shotlist-needed" aria-labelledby="shotlist-needed-title">
+              <header>
+                <h2 id="shotlist-needed-title">Clips still needed</h2>
+                <p>
+                  {needed.length === 0
+                    ? `Every pass has a finished take: all ${totals.passes} clips are made.`
+                    : `${needed.length} of ${plural(totals.passes, 'clip', 'clips')}, ${totals.neededSec} s of video, ${formatUsd(
+                        needed.reduce((n, { shot, pass }) => n + passPrice(shot, pass, priceAt), 0)
+                      )} for one take of each.`}
+                </p>
+              </header>
+              {needed.length > 0 && (
+                <ol>
+                  {needed.map(({ scene, shot, pass }) => (
+                    <li key={`${shot.shotId}:${pass.index}`}>
+                      <button type="button" onClick={() => showShot(shot.shotId)}>
+                        <span className="shotlist-needed-shot">
+                          <strong>{shot.title}</strong>
+                          <small>{scene.number !== null ? `Scene ${scene.number}: ${scene.title}` : scene.title}</small>
+                        </span>
+                        <span className="shotlist-needed-pass">
+                          {passName(pass)}
+                          <small>
+                            {clockTime(pass.start)} to {clockTime(pass.end)}
+                          </small>
+                        </span>
+                        <span className="shotlist-needed-what">
+                          {pass.billedSec} s · {pass.cuts.length <= 1 ? 'one camera' : `${pass.cuts.length} camera cuts`}
+                          <small>
+                            {pass.lines.length === 0 ? 'no spoken lines' : plural(pass.lines.length, 'spoken line', 'spoken lines')} ·{' '}
+                            {pass.guideUrl ? 'guide rendered' : 'no guide yet'}
+                          </small>
+                        </span>
+                        <span className="shotlist-price">
+                          {formatUsd(passPrice(shot, pass, priceAt))}
+                          <small>a take</small>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+
             {breakdown!.episodes.map((episode, i) => (
               <Episode
                 key={episode.id ?? `rest-${i}`}
@@ -238,7 +308,7 @@ const Shot: React.FC<RowProps & { shot: BreakdownShot; number: number }> = ({ sh
     navigate('stage');
   };
   return (
-    <li className="shotlist-shot" data-open={isOpen || undefined}>
+    <li className="shotlist-shot" id={`shot-${shot.shotId}`} data-open={isOpen || undefined}>
       <details open={isOpen} onToggle={(e) => onToggle(shot.shotId, (e.currentTarget as HTMLDetailsElement).open)}>
         <summary>
           <ChevronRight className="shotlist-chevron" size={16} aria-hidden />
@@ -249,8 +319,8 @@ const Shot: React.FC<RowProps & { shot: BreakdownShot; number: number }> = ({ sh
               {clockTime(shot.durationSec)} · {tierName(shot.tier)} · set to {shot.resolution} · {plural(shot.passes.length, 'pass', 'passes')}
             </span>
           </span>
-          <span className="shotlist-takes">
-            {shot.takes === 0 ? 'No take yet' : `${plural(shot.takes, 'take', 'takes')} · ${formatUsd(shot.spentUsd)} spent`}
+          <span className="shotlist-takes" data-needed={shot.passesNeeded > 0 || undefined}>
+            {clipsNote(shot)}
           </span>
           <span className="shotlist-price">
             {formatUsd(shotPrice(shot, priceAt))}
@@ -263,6 +333,7 @@ const Shot: React.FC<RowProps & { shot: BreakdownShot; number: number }> = ({ sh
             {shot.passes.map((pass) => (
               <Pass key={pass.index} shot={shot} pass={pass} priceAt={priceAt} copied={copied} onCopy={onCopy} />
             ))}
+            {shot.earlierTakes.length > 0 && <EarlierTakes shot={shot} />}
             <p className="shotlist-open-stage">
               <button type="button" className="btn" onClick={openOnStage}>
                 Open this shot on the stage
@@ -286,7 +357,8 @@ const Pass: React.FC<{ shot: BreakdownShot; pass: BreakdownPass; priceAt: PriceA
   return (
     <article className="shotlist-pass">
       <header className="shotlist-pass-head">
-        <h4>{pass.total > 1 ? `Pass ${pass.index} of ${pass.total}` : 'The whole shot'}</h4>
+        <h4>{passName(pass)}</h4>
+        {pass.needed && <span className="shotlist-flag">Clip needed</span>}
         <p>
           {clockTime(pass.start)} to {clockTime(pass.end)} · {pass.billedSec} s paid for
         </p>
@@ -298,6 +370,8 @@ const Pass: React.FC<{ shot: BreakdownShot; pass: BreakdownPass; priceAt: PriceA
           ))}
         </p>
       </header>
+
+      <Screen takes={pass.takes} guideUrl={pass.guideUrl} label={`${shot.title}, ${passName(pass).toLowerCase()}`} />
 
       <div className="shotlist-pass-grid">
         <div className="shotlist-col">
@@ -381,5 +455,93 @@ const Pass: React.FC<{ shot: BreakdownShot; pass: BreakdownPass; priceAt: PriceA
         <pre>{pass.prompt}</pre>
       </details>
     </article>
+  );
+};
+
+/** Takes made before the shot was cut the way it is now. They fit no pass, so they are kept apart, and load only when opened. */
+const EarlierTakes: React.FC<{ shot: BreakdownShot }> = ({ shot }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="shotlist-prompt shotlist-earlier" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>
+        <ChevronRight className="shotlist-chevron" size={15} aria-hidden />
+        Earlier takes <small>{shot.earlierTakes.length}, made before the shot was cut the way it is now</small>
+      </summary>
+      {open && <Screen takes={shot.earlierTakes} guideUrl={null} label={`${shot.title}, earlier takes`} />}
+    </details>
+  );
+};
+
+/**
+ * Plays what has been made of a pass: its newest finished take, with the other takes and the guide video
+ * a click away. With no finished take it plays the guide, and says the clip is still to be made.
+ */
+const Screen: React.FC<{ takes: BreakdownTake[]; guideUrl: string | null; label: string }> = ({ takes, guideUrl, label }) => {
+  const finished = takes.filter((t) => t.status === 'completed' && t.videoUrl);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [broken, setBroken] = useState<string | null>(null);
+  // The newest finished take unless another was picked; a pick that has gone (the list was read again) falls back
+  const take = chosen === 'guide' ? undefined : (finished.find((t) => t.id === chosen) ?? finished[0]);
+  const src = take?.videoUrl ?? guideUrl;
+  const showing = take ? take.id : src ? 'guide' : null;
+
+  return (
+    <div className="shotlist-screen">
+      <div className="shotlist-frame" data-empty={!src || undefined}>
+        {!src ? (
+          <p>No take and no guide video yet. Render the guide from the stage to see the pass here.</p>
+        ) : broken === src ? (
+          <p role="alert">This video could not be played. Its file may have been moved or deleted.</p>
+        ) : (
+          <video key={src} src={src} controls playsInline preload="metadata" aria-label={`${take ? 'Take' : 'Guide video'} of ${label}`} onError={() => setBroken(src)} />
+        )}
+      </div>
+
+      <div className="shotlist-takelist">
+        <h5>{finished.length > 0 ? 'Takes' : 'No finished take'}</h5>
+        {finished.length === 0 && (
+          <p className="shotlist-none">
+            {guideUrl ? 'This is the guide the clip would be painted over. The clip itself is still to be made.' : 'Nothing has been rendered for this pass.'}
+          </p>
+        )}
+        {(takes.length > 0 || guideUrl) && (
+          <ul role="radiogroup" aria-label={`Video shown for ${label}`}>
+            {takes.map((t, i) => {
+              const name = `Take ${takes.length - i}`;
+              const made = `${whenMade(t.createdAt)} · ${tierName(t.tier)} · ${Math.round(t.lengthSec)} s at ${t.resolution}`;
+              return t.status === 'completed' && t.videoUrl ? (
+                <li key={t.id}>
+                  <button type="button" role="radio" aria-checked={showing === t.id} onClick={() => setChosen(t.id)}>
+                    <span>
+                      {name}
+                      <small>{made}</small>
+                    </span>
+                    <span className="shotlist-take-cost">{formatUsd(t.costUsd)}</span>
+                  </button>
+                </li>
+              ) : (
+                <li key={t.id} className="shotlist-take-off">
+                  <span>
+                    {name}
+                    <small>{made}</small>
+                  </span>
+                  <span className="shotlist-take-cost">{t.status === 'running' ? 'Being made' : 'Failed'}</span>
+                </li>
+              );
+            })}
+            {guideUrl && (
+              <li>
+                <button type="button" role="radio" aria-checked={showing === 'guide'} onClick={() => setChosen('guide')}>
+                  <span>
+                    Guide
+                    <small>The blocking the takes are painted over</small>
+                  </span>
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 };

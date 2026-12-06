@@ -1601,6 +1601,57 @@ input[type='range']:focus-visible::-moz-range-thumb {
   opacity: 0;
 }
 
+/* The stage's own tools (saved, undo, recent changes, Export) sit on the picture's top edge, opposite
+   its title. The top bar holds the same tabs on every page, so there is no room for them beside the tabs. */
+.picture-tools {
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 10px;
+  background: rgba(12, 11, 10, 0.66);
+  box-shadow: inset 0 0 0 1px var(--line);
+  backdrop-filter: blur(10px);
+  transition: opacity 0.5s ease;
+}
+
+.picture-tools .status {
+  margin-right: 2px;
+  padding-left: 0;
+  color: var(--kinari-2);
+}
+
+.picture-tools .activity {
+  padding-right: 6px;
+}
+
+/* They step back with the title while it plays, and come back under the pointer or the keyboard */
+.screen.playing .picture-tools {
+  opacity: 0;
+}
+
+.screen.playing .picture:hover .picture-tools,
+.screen.playing .picture-tools:focus-within {
+  opacity: 1;
+}
+
+.app.theater .picture-tools {
+  display: none;
+}
+
+/* A notice of someone else's change drops in under the tools, not over them */
+.picture-tools ~ .change-notice {
+  top: 60px;
+}
+
+.app.theater .picture-tools ~ .change-notice {
+  top: 14px;
+}
+
 .screen.playing .slate {
   opacity: 0.55;
 }

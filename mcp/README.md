@@ -20,7 +20,7 @@ The server uses a modular plugin registry (`mcp/registry.ts`) so adding a new to
 - `mcp/tools/environment.ts` — `list_environment_presets`, `get_environment`, `apply_environment_preset`, `update_environment`, `list_stage_prop_kinds`, `add_stage_prop`, `update_stage_prop`, `remove_stage_prop`, `clear_stage_props`
 - `mcp/tools/history.ts` — `undo`, `redo`, `list_history`, `restore_revision`, `create_backup`, `list_backups`, `list_backup_shots`, `restore_shot_from_backup`
 - `mcp/tools/characters.ts` — `list_character_sheets`, `build_character_sheet_prompt`, `generate_character_sheet`
-- `mcp/tools/seedance.ts` — `compile_seedance_prompt`, `get_shot_list` (the whole story as passes with prompts, reference pictures and estimated cost; reads only)
+- `mcp/tools/seedance.ts` — `compile_seedance_prompt`, `get_shot_list` (the whole story as passes with prompts, reference pictures, estimated cost, the takes made of each pass and which clips are still needed; reads only)
 - `mcp/tools/scenes.ts` — the episode board, scenes, script lines, voicing and placing shots in scenes (see Scenes and script)
 
 ## Motion

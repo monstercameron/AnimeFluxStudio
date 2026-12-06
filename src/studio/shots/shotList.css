@@ -470,6 +470,232 @@ details[open] > summary > .shotlist-chevron {
   overflow-wrap: anywhere;
 }
 
+/* ---------------------------------------------------------------- playback: takes and the guide */
+
+.shotlist-screen {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 16px 28px;
+  align-items: start;
+  margin-top: 14px;
+}
+
+.shotlist-frame {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sumi-0);
+  aspect-ratio: 16 / 9;
+}
+
+.shotlist-frame video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.shotlist-frame[data-empty],
+.shotlist-frame:has(> p) {
+  display: grid;
+  place-items: center;
+  border-style: dashed;
+  border-color: var(--line-strong);
+}
+
+.shotlist-frame p {
+  max-width: 34ch;
+  padding: 16px;
+  color: var(--kinari-3);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.shotlist-takelist h5 {
+  margin: 2px 0 6px;
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.shotlist-takelist ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shotlist-takelist .shotlist-none + ul {
+  margin-top: 10px;
+}
+
+.shotlist-takelist li + li {
+  margin-top: 2px;
+}
+
+.shotlist-takelist button,
+.shotlist-take-off {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px 7px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kinari-2);
+  font: 500 14px / 1.35 var(--font-ui);
+  text-align: left;
+}
+
+.shotlist-takelist button {
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.shotlist-takelist button:hover {
+  background: var(--sumi-3);
+  color: var(--kinari);
+}
+
+.shotlist-takelist button[aria-checked='true'] {
+  background: var(--celadon-dim);
+  box-shadow: inset 2px 0 0 var(--celadon);
+  color: var(--kinari);
+}
+
+.shotlist-takelist button:focus-visible {
+  outline: 2px solid var(--celadon);
+  outline-offset: 1px;
+}
+
+.shotlist-takelist small {
+  display: block;
+  margin-top: 1px;
+  color: var(--kinari-3);
+  font-size: 12.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.shotlist-take-cost {
+  flex: none;
+  color: var(--kinari-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shotlist-take-off {
+  color: var(--kinari-4);
+}
+
+.shotlist-take-off .shotlist-take-cost {
+  color: var(--beni);
+}
+
+.shotlist-earlier {
+  margin-top: 14px;
+}
+
+/* ---------------------------------------------------------------- clips still needed */
+
+/* Ochre is work that has not happened yet: a pass with no finished take wears it */
+.shotlist-flag {
+  padding: 1px 8px 2px;
+  border: 1px solid color-mix(in srgb, var(--ochre) 45%, transparent);
+  border-radius: 999px;
+  color: var(--ochre);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.shotlist-takes[data-needed] {
+  color: var(--ochre);
+}
+
+.shotlist-needed {
+  margin-top: 30px;
+}
+
+.shotlist-needed header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.shotlist-needed h2 {
+  color: var(--kinari);
+  font: 600 20px / 1.2 var(--font-display);
+}
+
+.shotlist-needed header p {
+  color: var(--kinari-2);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.shotlist-needed ol {
+  margin: 10px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.shotlist-needed li {
+  border-bottom: 1px solid var(--line);
+}
+
+.shotlist-needed button {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  gap: 2px 20px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 4px 10px 12px;
+  border: 0;
+  background: transparent;
+  box-shadow: inset 2px 0 0 var(--ochre);
+  color: var(--kinari-2);
+  font: 400 14px / 1.35 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.shotlist-needed button:hover {
+  background: var(--sumi-2);
+}
+
+.shotlist-needed button:focus-visible {
+  outline: 2px solid var(--celadon);
+  outline-offset: -2px;
+}
+
+.shotlist-needed strong {
+  display: block;
+  overflow: hidden;
+  color: var(--kinari);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shotlist-needed button small {
+  display: block;
+  color: var(--kinari-3);
+  font-size: 12.5px;
+}
+
+.shotlist-needed .shotlist-price {
+  font-size: 18px;
+}
+
 /* ---------------------------------------------------------------- narrow windows */
 
 @media (max-width: 900px) {
@@ -484,6 +710,24 @@ details[open] > summary > .shotlist-chevron {
 
   .shotlist-pass-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shotlist-screen {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shotlist-needed button {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .shotlist-needed-pass,
+  .shotlist-needed-what {
+    grid-column: 1;
+  }
+
+  .shotlist-needed .shotlist-price {
+    grid-column: 2;
+    grid-row: 1 / span 3;
   }
 
   .shotlist-body {
@@ -513,7 +757,9 @@ details[open] > summary > .shotlist-chevron {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shotlist-chevron {
+  .shotlist-chevron,
+  .shotlist-takelist button,
+  .shotlist-needed button {
     transition: none;
   }
 }
@@ -522,7 +768,8 @@ details[open] > summary > .shotlist-chevron {
 @media print {
   .shotlist-tools,
   .shotlist-open-stage,
-  .shotlist-copy {
+  .shotlist-copy,
+  .shotlist-frame {
     display: none;
   }
 }

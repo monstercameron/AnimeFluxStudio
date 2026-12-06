@@ -38,6 +38,31 @@ export interface BreakdownLine {
   text: string;
 }
 
+/** A take: one clip the video model was asked for. */
+export interface BreakdownTake {
+  id: string;
+  /** A take is finished once its video is on disk. */
+  status: 'running' | 'completed' | 'failed';
+  /** The finished clip; null while it is being made, or when it failed. */
+  videoUrl: string | null;
+  /** The guide video the take was painted over. */
+  guideUrl: string | null;
+  tier: string;
+  resolution: string;
+  lengthSec: number;
+  costUsd: number;
+  createdAt: number;
+}
+
+/** What the server knows about a take beyond what the page shows, to tell which pass it was made for. */
+export interface TakeFact extends BreakdownTake {
+  prompt: string;
+  /** Where in the shot the take starts, when that was kept with it. */
+  segmentStart: number | null;
+  /** True for a guide that was rendered but never sent to a video model. */
+  guideOnly?: boolean;
+}
+
 /** One request to the video model: a whole shot, or one part of a shot too long for one request. */
 export interface BreakdownPass {
   /** 1-based. */
@@ -55,6 +80,12 @@ export interface BreakdownPass {
   cuts: BreakdownCut[];
   lines: BreakdownLine[];
   cost: CostByResolution;
+  /** The takes made for this pass, newest first. */
+  takes: BreakdownTake[];
+  /** The newest guide video rendered for this pass; null when none has been. */
+  guideUrl: string | null;
+  /** True while the pass has no finished take: a clip the film still needs. */
+  needed: boolean;
 }
 
 export interface BreakdownShot {
@@ -74,6 +105,12 @@ export interface BreakdownShot {
   /** Finished takes of this shot. */
   takes: number;
   warningCount: number;
+  /** Passes with no finished take. */
+  passesNeeded: number;
+  /** One take of every pass still needed, at the shot's own picture size. */
+  neededUsd: number;
+  /** Takes that fit none of the passes as the shot stands now, newest first: made before it was re-cut. */
+  earlierTakes: BreakdownTake[];
 }
 
 export interface BreakdownScene {
@@ -103,6 +140,12 @@ export interface BreakdownTotals {
   warnings: number;
   /** Shots with no finished take yet. */
   shotsWithoutTake: number;
+  /** Passes with no finished take: the clips still to be made. */
+  passesNeeded: number;
+  /** The seconds those clips are paid for. */
+  neededSec: number;
+  /** One take of each of them, at the picture size each shot is set to. */
+  neededUsd: number;
 }
 
 export interface ShotBreakdown {
@@ -118,6 +161,8 @@ export interface ShotFacts {
   picturesFor: (start: number, end: number) => Array<Omit<BreakdownPicture, 'tag'>>;
   spentUsd: number;
   takes: number;
+  /** Every take and guide of the shot, in any order. */
+  renders?: TakeFact[];
 }
 
 const zeroCost = (): CostByResolution => ({ '480p': 0, '720p': 0, '1080p': 0 });
@@ -135,6 +180,44 @@ export function costAtEachResolution(tier: string, seconds: number): CostByResol
 }
 
 const asResolution = (value: string): BreakdownResolution => (value === '1080p' || value === '720p' ? value : '480p');
+
+/** Lower case, with everything but letters and digits turned into single spaces: for finding one text in another. */
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * Which pass a take was made for; -1 when it fits none. A take that kept its start goes to the pass that
+ * holds that moment. An older take is placed by its prompt, which quotes the spoken lines and names the
+ * camera cuts of its part, and failing that by the seconds it asked for.
+ */
+export function passOfTake(passes: Array<Pick<BreakdownPass, 'start' | 'end' | 'billedSec' | 'cuts' | 'lines'>>, take: Pick<TakeFact, 'prompt' | 'segmentStart' | 'lengthSec'>): number {
+  if (take.segmentStart != null) {
+    const at = take.segmentStart + 1e-3;
+    return passes.findIndex((p, i) => at >= p.start && (at < p.end || i === passes.length - 1));
+  }
+  const prompt = plain(take.prompt);
+  const mentions = (text: string) => {
+    const t = plain(text);
+    return t.length > 0 && prompt.includes(t);
+  };
+  const scores = passes.map((p) => p.lines.filter((l) => mentions(l.text)).length + p.cuts.filter((c) => mentions(c.label)).length);
+  const best = Math.max(0, ...scores);
+  if (best > 0 && scores.filter((n) => n === best).length === 1) return scores.indexOf(best);
+  // Nothing in the prompt tells the passes apart: the length asked for may
+  const sameLength = passes.map((p, i) => (p.billedSec === Math.round(take.lengthSec) ? i : -1)).filter((i) => i >= 0);
+  return sameLength.length === 1 ? sameLength[0] : -1;
+}
+
+const shownTake = (t: TakeFact): BreakdownTake => ({
+  id: t.id,
+  status: t.status,
+  videoUrl: t.videoUrl,
+  guideUrl: t.guideUrl,
+  tier: t.tier,
+  resolution: t.resolution,
+  lengthSec: t.lengthSec,
+  costUsd: round4(t.costUsd),
+  createdAt: t.createdAt,
+});
 
 /** One shot as the passes it would be sent in. */
 export function breakdownShot(shotId: string, shot: ShotState, facts: ShotFacts): BreakdownShot {
@@ -175,8 +258,23 @@ export function breakdownShot(shotId: string, shot: ShotState, facts: ShotFacts)
         .sort((a, b) => a.start - b.start)
         .map((l) => ({ at: l.start, speakerId: l.characterId, speaker: (l.characterId && names.get(l.characterId)) || 'Narration', text: l.text })),
       cost: passCost,
+      takes: [],
+      guideUrl: null,
+      needed: true,
     };
   });
+
+  // Each take goes to the pass it was made for; a guide that was never sent still shows what the pass looks like
+  const earlierTakes: BreakdownTake[] = [];
+  for (const render of [...(facts.renders ?? [])].sort((a, b) => b.createdAt - a.createdAt)) {
+    const pass = passes[passOfTake(passes, render)];
+    if (pass) {
+      pass.guideUrl ??= render.guideUrl;
+      if (!render.guideOnly) pass.takes.push(shownTake(render));
+    } else if (!render.guideOnly) earlierTakes.push(shownTake(render));
+  }
+  for (const pass of passes) pass.needed = !pass.takes.some((t) => t.status === 'completed' && t.videoUrl);
+  const needed = passes.filter((p) => p.needed);
 
   return {
     shotId,
@@ -190,6 +288,9 @@ export function breakdownShot(shotId: string, shot: ShotState, facts: ShotFacts)
     spentUsd: round4(facts.spentUsd),
     takes: facts.takes,
     warningCount: new Set(passes.flatMap((p) => p.warnings)).size,
+    passesNeeded: needed.length,
+    neededUsd: round4(needed.reduce((n, p) => n + p.cost[resolution], 0)),
+    earlierTakes,
   };
 }
 
@@ -209,6 +310,9 @@ export function breakdownTotals(episodes: BreakdownEpisode[]): BreakdownTotals {
     takes: sum((s) => s.takes),
     warnings: sum((s) => s.warningCount),
     shotsWithoutTake: shots.filter((s) => s.takes === 0).length,
+    passesNeeded: sum((s) => s.passesNeeded),
+    neededSec: sum((s) => s.passes.reduce((n, p) => n + (p.needed ? p.billedSec : 0), 0)),
+    neededUsd: round4(sum((s) => s.neededUsd)),
   };
 }
 
@@ -246,6 +350,9 @@ export function breakdownMarkdown(breakdown: ShotBreakdown, seriesTitle = 'Shot 
     `Estimated cost of one take of everything: ${formatUsd(t.estimateUsd)} at the picture size each shot is set to` +
       ` (${BREAKDOWN_RESOLUTIONS.map((r) => `${formatUsd(t.cost[r])} at ${r}`).join(', ')}).`,
     `Spent on takes so far: ${formatUsd(t.spentUsd)}.`,
+    t.passesNeeded
+      ? `Clips still needed: ${t.passesNeeded} of ${t.passes} (${t.neededSec} s, ${formatUsd(t.neededUsd)} for one take of each).`
+      : 'Every pass has a finished take.',
     '',
   ];
   for (const episode of breakdown.episodes) {
@@ -266,6 +373,7 @@ export function breakdownMarkdown(breakdown: ShotBreakdown, seriesTitle = 'Shot 
               ` ${BREAKDOWN_RESOLUTIONS.map((r) => `${formatUsd(pass.cost[r])} at ${r}`).join(', ')}`,
             ''
           );
+          out.push(pass.needed ? 'Still needed: no finished take of this pass.' : `Finished takes of this pass: ${pass.takes.filter((k) => k.status === 'completed').length}.`, '');
           if (pass.cuts.length) out.push('Camera cuts:', ...pass.cuts.map((c) => `- ${clockTime(c.at)} ${c.label} (${c.camera})`), '');
           if (pass.lines.length) out.push('Spoken lines:', ...pass.lines.map((l) => `- ${clockTime(l.at)} ${l.speaker}: ${l.text}`), '');
           out.push('Pictures sent:', ...(pass.pictures.length ? pass.pictures.map((p) => `- ${p.tag} ${p.label}`) : ['- none']), '');

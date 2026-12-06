@@ -6,9 +6,11 @@ import {
   breakdownTotals,
   clockTime,
   costAtEachResolution,
+  passOfTake,
   tierName,
   type BreakdownEpisode,
   type ShotFacts,
+  type TakeFact,
 } from '../../src/core/shotBreakdown.ts';
 import { seedanceParts, type SpokenLine } from '../../src/core/compiler.ts';
 import { estimateVideoCostUsd } from '../../src/core/videoPricing.ts';
@@ -170,6 +172,9 @@ test('breakdownTotals adds up shots, passes, time, cost, spend and takes', () =>
     takes: 0,
     warnings: 0,
     shotsWithoutTake: 0,
+    passesNeeded: 0,
+    neededSec: 0,
+    neededUsd: 0,
   });
 });
 
@@ -212,4 +217,111 @@ test('breakdownMarkdown leaves the number off parts of the story that have none'
   assert.match(text, /\n## Shots in no scene\n/);
   assert.match(text, /\n### Loose shots\n/);
   assert.match(text, /1 shot in/);
+});
+
+/** A take as the server hands it over. */
+const take = (over: Partial<TakeFact> = {}): TakeFact => ({
+  id: 't',
+  status: 'completed',
+  videoUrl: '/exports/s1/t.mp4',
+  guideUrl: '/exports/s1/flat.mp4',
+  tier: 'seedance-2.5-us',
+  resolution: '480p',
+  lengthSec: 20,
+  costUsd: 4.4,
+  createdAt: 1,
+  prompt: '',
+  segmentStart: null,
+  ...over,
+});
+
+/** The long shot with one spoken line in each of its three passes. */
+function spokenShot() {
+  const shot = longShot();
+  const lines: SpokenLine[] = [
+    { start: 2, end: 4, characterId: null, text: 'Ten years, brother.' },
+    { start: 22, end: 24, characterId: null, text: 'You could have written!' },
+    { start: 41, end: 43, characterId: null, text: 'Go home.' },
+  ];
+  return { shot, lines };
+}
+
+test('a take that kept its start goes to the pass that holds that moment', () => {
+  const { shot, lines } = spokenShot();
+  const passes = breakdownShot('s1', shot, noFacts({ lines })).passes;
+  assert.equal(passOfTake(passes, take({ segmentStart: 0 })), 0);
+  assert.equal(passOfTake(passes, take({ segmentStart: passes[1].start })), 1);
+  assert.equal(passOfTake(passes, take({ segmentStart: passes[2].start, prompt: 'Ten years, brother.' })), 2, 'the kept start wins over the prompt');
+  assert.equal(passOfTake(passes, take({ segmentStart: 999 })), passes.length - 1, 'past the end is the last pass');
+});
+
+test('an older take is placed by the lines and cuts its prompt quotes, whatever the punctuation', () => {
+  const { shot, lines } = spokenShot();
+  const passes = breakdownShot('s1', shot, noFacts({ lines })).passes;
+  assert.equal(passOfTake(passes, take({ prompt: 'Shiro says: "you could have WRITTEN" and turns.' })), 1);
+  assert.equal(passOfTake(passes, take({ prompt: 'He says, "Go home."' })), 2);
+  // The prompt of a pass names that pass's own lines and cuts
+  passes.forEach((p, i) => assert.equal(passOfTake(passes, take({ prompt: p.prompt })), i));
+});
+
+test('a take whose prompt fits no pass is placed by its length only when one pass has that length', () => {
+  const passes = [
+    { start: 0, end: 12, billedSec: 12, cuts: [], lines: [] },
+    { start: 12, end: 30, billedSec: 18, cuts: [], lines: [] },
+    { start: 30, end: 48, billedSec: 18, cuts: [], lines: [] },
+  ];
+  assert.equal(passOfTake(passes, take({ lengthSec: 12.04 })), 0);
+  assert.equal(passOfTake(passes, take({ lengthSec: 18 })), -1, 'two passes are 18 s: it could be either');
+  assert.equal(passOfTake(passes, take({ lengthSec: 10 })), -1);
+  assert.equal(passOfTake([], take()), -1);
+});
+
+test('each pass carries its takes newest first and its guide, and is needed until one is finished', () => {
+  const { shot, lines } = spokenShot();
+  const renders = [
+    take({ id: 'old', createdAt: 10, prompt: 'Ten years, brother.', guideUrl: '/g/old.mp4' }),
+    take({ id: 'new', createdAt: 30, prompt: 'Ten years, brother.', guideUrl: '/g/new.mp4' }),
+    take({ id: 'failed', createdAt: 20, status: 'failed', videoUrl: null, prompt: 'You could have written!', guideUrl: '/g/two.mp4' }),
+    take({ id: 'guide', createdAt: 40, status: 'failed', guideOnly: true, videoUrl: null, prompt: 'Go home.', guideUrl: '/g/three.mp4' }),
+    take({ id: 'stray', createdAt: 5, prompt: 'A rooftop chase at dawn.', lengthSec: 7 }),
+  ];
+  const got = breakdownShot('s1', shot, noFacts({ lines, renders, takes: 3 }));
+  const [one, two, three] = got.passes;
+
+  assert.deepEqual(one.takes.map((t) => t.id), ['new', 'old']);
+  assert.equal(one.guideUrl, '/g/new.mp4', 'the newest guide of the pass');
+  assert.equal(one.needed, false);
+
+  assert.deepEqual(two.takes.map((t) => t.id), ['failed']);
+  assert.equal(two.needed, true, 'a failed take does not make the clip');
+  assert.equal(two.guideUrl, '/g/two.mp4');
+
+  assert.deepEqual(three.takes, [], 'a guide that was never sent is not a take');
+  assert.equal(three.guideUrl, '/g/three.mp4');
+  assert.equal(three.needed, true);
+
+  assert.deepEqual(got.earlierTakes.map((t) => t.id), ['stray']);
+  assert.equal(got.passesNeeded, 2);
+  assert.equal(got.neededUsd, Number((two.cost[got.resolution] + three.cost[got.resolution]).toFixed(4)));
+  // What the page is given has no prompt: prompts of old takes can be long
+  assert.equal('prompt' in one.takes[0], false);
+});
+
+test('totals count the clips still needed, their seconds and their price', () => {
+  const { shot, lines } = spokenShot();
+  const done = breakdownShot('a', shot, noFacts({ lines, renders: lines.map((l, i) => take({ id: `t${i}`, prompt: l.text })) }));
+  const none = breakdownShot('b', shot, noFacts({ lines }));
+  const episodes: BreakdownEpisode[] = [{ id: 'e', title: 'Pilot', number: 1, scenes: [{ id: 'sc', title: 'The gate', number: 1, shots: [done, none] }] }];
+  const totals = breakdownTotals(episodes);
+  assert.equal(done.passesNeeded, 0);
+  assert.equal(totals.passesNeeded, none.passes.length);
+  assert.equal(totals.neededSec, none.passes.reduce((n, p) => n + p.billedSec, 0));
+  assert.equal(totals.neededUsd, none.estimateUsd);
+
+  const text = breakdownMarkdown({ seriesId: 's', episodes, totals });
+  assert.match(text, new RegExp(`Clips still needed: ${none.passes.length} of ${totals.passes} `));
+  assert.match(text, /Finished takes of this pass: 1\./);
+  assert.match(text, /Still needed: no finished take of this pass\./);
+  const allDone: BreakdownEpisode[] = [{ ...episodes[0], scenes: [{ ...episodes[0].scenes[0], shots: [done] }] }];
+  assert.match(breakdownMarkdown({ seriesId: 's', episodes: allDone, totals: breakdownTotals(allDone) }), /Every pass has a finished take\./);
 });
