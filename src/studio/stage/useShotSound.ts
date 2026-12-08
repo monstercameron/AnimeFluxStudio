@@ -10,7 +10,7 @@ import { Playhead } from './playhead';
 const log = createClientLogger('stage');
 
 /** Fired on window when a shot's takes change (a line was added), so players and captions read them again. */
-export const SHOT_AUDIO_CHANGED = 'anime-bones:shot-audio-changed';
+export const SHOT_AUDIO_CHANGED = 'animeflux:shot-audio-changed';
 
 interface Take {
   id: string;

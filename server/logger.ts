@@ -23,7 +23,7 @@ import {
  *
  * Which levels are kept comes from `logs/config.json` ({"level": "debug" | "info" | ...}),
  * re-read every few seconds so the MCP `set_log_level` tool reaches every process, else the
- * ANIME_BONES_LOG_LEVEL environment variable, else "info".
+ * ANIMEFLUX_LOG_LEVEL environment variable, else "info".
  */
 
 export type { LogEntry, Logger, LogLevel };
@@ -79,7 +79,7 @@ export function withLogContext<T>(ctx: LogContext, work: () => T): T {
 export const currentRequestId = () => context.getStore()?.requestId;
 
 function envLevel(): LogLevel {
-  const v = process.env.ANIME_BONES_LOG_LEVEL as LogLevel | undefined;
+  const v = process.env.ANIMEFLUX_LOG_LEVEL as LogLevel | undefined;
   return v && LOG_LEVELS.includes(v) ? v : 'info';
 }
 
@@ -139,7 +139,7 @@ export function writeEntry(entry: LogEntry) {
   }
   if (entry.level === 'warn' || entry.level === 'error') {
     const where = entry.error ? `: ${entry.error.message}` : '';
-    process.stderr.write(`[anime-bones ${entry.source}] ${entry.level} ${entry.area} ${entry.event}${where}\n`);
+    process.stderr.write(`[animeflux ${entry.source}] ${entry.level} ${entry.area} ${entry.event}${where}\n`);
   }
 }
 

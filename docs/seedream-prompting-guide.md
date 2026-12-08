@@ -1,6 +1,6 @@
 # Seedream (4.5 / 5.0+) — Anime Prompting & Multi-Reference Guide
 
-> **Role in Anime Bones:** ByteDance's **Seedream** image model excels at high-consistency anime character sheets, multi-reference scene composition (up to **10 `image_urls`** on fal.ai), natural-language spatial editing, and precise `"quoted text"` rendering on props/signs.
+> **Role in AnimeFlux:** ByteDance's **Seedream** image model excels at high-consistency anime character sheets, multi-reference scene composition (up to **10 `image_urls`** on fal.ai), natural-language spatial editing, and precise `"quoted text"` rendering on props/signs.
 
 ---
 
@@ -39,7 +39,7 @@ Seedream uses instruction-led natural language instead of manual masks:
 
 - **Action Verbs:** `Replace`, `Swap`, `Add`, `Remove`, `Change`, `Place`, `Keep`.
 - **Preservation Directive:** Always state what must stay untouched (*"Keeping the exact face, eye color, and hairstyle from Image 1, change his outfit to..."* or *"Keep the rest of the frame, lighting, and perspective unchanged"*).
-- **Multi-Reference Character Sheet Lock (maps directly to Anime Bones' `✓` Checkmarked Timeline):**
+- **Multi-Reference Character Sheet Lock (maps directly to AnimeFlux' `✓` Checkmarked Timeline):**
   - Pass checkmarked views sequentially: `Image 1` = Main Portrait (face/hair authority), `Image 2` = Full Body Front (outfit authority), `Image 3` = 3/4 Action Pose (cloak/weapon authority).
   - Prompt: *"Synthesize a clean 4-view orthographic anime character turnaround model sheet (front, 3/4, side, back) strictly combining the face and hair from Image 1, the full outfit proportions from Image 2, and the katana/cloak details from Image 3. Flat light-gray studio background, uniform lighting, consistent proportions across every view."*
 

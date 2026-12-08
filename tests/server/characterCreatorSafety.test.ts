@@ -8,8 +8,8 @@ import { after, test } from 'node:test';
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-test-'));
 process.env.USERPROFILE = TMP;
 process.env.HOME = TMP;
-process.env.ANIME_BONES_SETTINGS_PATH = path.join(TMP, 'studio-settings.json');
-process.env.ANIME_BONES_DB_PATH = path.join(TMP, 'anime-bones.sqlite');
+process.env.ANIMEFLUX_SETTINGS_PATH = path.join(TMP, 'studio-settings.json');
+process.env.ANIMEFLUX_DB_PATH = path.join(TMP, 'animeflux.sqlite');
 for (const name of ['OPENAI_API_KEY', 'OPENAI_BASE_URL']) delete process.env[name];
 
 if (!os.homedir().startsWith(TMP)) {

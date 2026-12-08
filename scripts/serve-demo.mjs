@@ -1,8 +1,8 @@
 // Serves docs/ the way GitHub Pages does, to check the demo before it is published:
-// under a folder (http://localhost:4173/anime-bones-studio/), with 404.html for any address
+// under a folder (http://localhost:4173/AnimeFluxStudio/), with 404.html for any address
 // that has no file, and with byte ranges so video can be scrubbed.
 //
-//   npm run demo:preview                  http://localhost:4173/anime-bones-studio/
+//   npm run demo:preview                  http://localhost:4173/AnimeFluxStudio/
 //   npm run demo:preview -- --root        http://localhost:4173/  (a site on its own domain)
 //   npm run demo:preview -- --port 5000
 import http from 'node:http';
@@ -11,7 +11,7 @@ import path from 'node:path';
 
 const args = process.argv.slice(2);
 const port = Number(args[args.indexOf('--port') + 1]) || 4173;
-const base = args.includes('--root') ? '/' : '/anime-bones-studio/';
+const base = args.includes('--root') ? '/' : '/AnimeFluxStudio/';
 const root = path.resolve('docs');
 
 const TYPES = {

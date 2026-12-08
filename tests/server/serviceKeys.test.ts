@@ -10,21 +10,21 @@ const DATA = path.join(TMP, 'data');
 fs.mkdirSync(DATA, { recursive: true });
 process.env.USERPROFILE = TMP;
 process.env.HOME = TMP;
-process.env.ANIME_BONES_SETTINGS_PATH = path.join(DATA, 'studio-settings.json');
-process.env.ANIME_BONES_DB_PATH = path.join(DATA, 'anime-bones.sqlite');
-for (const name of ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'FAL_KEY', 'OPENAI_BASE_URL', 'ANIME_BONES_KEYS_FILE', 'ANIME_BONES_FAL_KEY_VARIABLE']) delete process.env[name];
-process.env.ANIME_BONES_LOG_LEVEL = 'debug';
+process.env.ANIMEFLUX_SETTINGS_PATH = path.join(DATA, 'studio-settings.json');
+process.env.ANIMEFLUX_DB_PATH = path.join(DATA, 'animeflux.sqlite');
+for (const name of ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'FAL_KEY', 'OPENAI_BASE_URL', 'ANIMEFLUX_KEYS_FILE', 'ANIMEFLUX_FAL_KEY_VARIABLE']) delete process.env[name];
+process.env.ANIMEFLUX_LOG_LEVEL = 'debug';
 
 if (!os.homedir().startsWith(TMP)) {
   throw new Error('Refusing to run: the home folder is not the test folder.');
 }
 
 const { initLogs, logsDir } = await import('../../server/logger');
-initLogs({ dbPath: process.env.ANIME_BONES_DB_PATH, source: 'server' });
+initLogs({ dbPath: process.env.ANIMEFLUX_DB_PATH, source: 'server' });
 const keys = await import('../../server/serviceKeys');
 const settings = await import('../../server/settings');
 
-const SETTINGS = path.resolve(process.env.ANIME_BONES_SETTINGS_PATH);
+const SETTINGS = path.resolve(process.env.ANIMEFLUX_SETTINGS_PATH);
 
 // No test may reach the network. Tests that need an answer from OpenAI mock fetch on top of this.
 const realFetch = globalThis.fetch;
@@ -194,24 +194,24 @@ test('a keys file that uses another name for a service is read by naming that va
 });
 
 test('the default keys file and line name come from the environment when it sets them', () => {
-  const before = { file: process.env.ANIME_BONES_KEYS_FILE, variable: process.env.ANIME_BONES_FAL_KEY_VARIABLE };
+  const before = { file: process.env.ANIMEFLUX_KEYS_FILE, variable: process.env.ANIMEFLUX_FAL_KEY_VARIABLE };
   try {
-    delete process.env.ANIME_BONES_KEYS_FILE;
-    delete process.env.ANIME_BONES_FAL_KEY_VARIABLE;
+    delete process.env.ANIMEFLUX_KEYS_FILE;
+    delete process.env.ANIMEFLUX_FAL_KEY_VARIABLE;
     const plain = settings.defaultKeyFile('fal');
     assert.equal(plain.variable, 'FAL_KEY');
-    assert.equal(plain.path, path.join(os.homedir(), '.anime-bones', 'keys.env'));
+    assert.equal(plain.path, path.join(os.homedir(), '.animeflux', 'keys.env'));
 
-    process.env.ANIME_BONES_KEYS_FILE = path.join(TMP, 'elsewhere.env');
-    process.env.ANIME_BONES_FAL_KEY_VARIABLE = 'MY_FAL_LINE';
+    process.env.ANIMEFLUX_KEYS_FILE = path.join(TMP, 'elsewhere.env');
+    process.env.ANIMEFLUX_FAL_KEY_VARIABLE = 'MY_FAL_LINE';
     const named = settings.defaultKeyFile('fal');
     assert.equal(named.path, path.join(TMP, 'elsewhere.env'));
     assert.equal(named.variable, 'MY_FAL_LINE');
 
-    process.env.ANIME_BONES_FAL_KEY_VARIABLE = 'not a name!';
+    process.env.ANIMEFLUX_FAL_KEY_VARIABLE = 'not a name!';
     assert.equal(settings.defaultKeyFile('fal').variable, 'FAL_KEY', 'a name that is not an identifier is ignored');
   } finally {
-    for (const [name, value] of [['ANIME_BONES_KEYS_FILE', before.file], ['ANIME_BONES_FAL_KEY_VARIABLE', before.variable]] as const) {
+    for (const [name, value] of [['ANIMEFLUX_KEYS_FILE', before.file], ['ANIMEFLUX_FAL_KEY_VARIABLE', before.variable]] as const) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }

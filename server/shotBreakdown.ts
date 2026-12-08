@@ -1,7 +1,7 @@
 // Gathers what the shot list needs for every shot of the series the call is in: the shot, its voiced
 // lines, the pictures on disk that would go with each pass, its takes and guides, and what they have cost so far.
 // The list itself is built by src/core/shotBreakdown.ts. This only reads: nothing is sent or generated.
-import type { AnimeBonesDB } from './db';
+import type { AnimeFluxDB } from './db';
 import { getBoard } from './scenes';
 import { resolveShotReferenceImages } from './videoGenerator';
 import { createLogger } from './logger';
@@ -18,7 +18,7 @@ import type { SceneShot, SceneSummary } from '../src/core/scenes';
 
 const log = createLogger('breakdown');
 
-function oneShot(db: AnimeBonesDB, shotId: string): BreakdownShot | null {
+function oneShot(db: AnimeFluxDB, shotId: string): BreakdownShot | null {
   const shot = db.loadShot(shotId);
   if (!shot) return null;
   // The same lines the prompt quotes: voiced dialogue with a length
@@ -54,7 +54,7 @@ function oneShot(db: AnimeBonesDB, shotId: string): BreakdownShot | null {
 }
 
 /** The whole story as a shot list, in story order. Scenes in no episode and shots in no scene come last. */
-export function buildShotBreakdown(db: AnimeBonesDB): ShotBreakdown {
+export function buildShotBreakdown(db: AnimeFluxDB): ShotBreakdown {
   const started = Date.now();
   const board = getBoard(db.raw);
   const shotsOf = (list: SceneShot[]) =>

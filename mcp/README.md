@@ -1,6 +1,6 @@
-# Anime Bones Studio — MCP Server
+# AnimeFlux Studio — MCP Server
 
-Programmatic Model Context Protocol (MCP) server for **Anime Bones Studio**, backed directly by the normalized WAL-mode SQLite database (`anime-bones.sqlite`; scene data is fully normalized, the one deliberate exception being the undo-history snapshots described below). Any mutation made via MCP is automatically picked up live by the open Three.js Studio UI within ~1.5 seconds.
+Programmatic Model Context Protocol (MCP) server for **AnimeFlux Studio**, backed directly by the normalized WAL-mode SQLite database (`animeflux.sqlite`; scene data is fully normalized, the one deliberate exception being the undo-history snapshots described below). Any mutation made via MCP is automatically picked up live by the open Three.js Studio UI within ~1.5 seconds.
 
 ## Architecture
 
@@ -8,7 +8,7 @@ The server uses a modular plugin registry (`mcp/registry.ts`) so adding a new to
 
 - `mcp/server.ts` — Stdio MCP entrypoint (all diagnostics logged to `stderr`; `stdout` stays pure JSON-RPC)
 - `mcp/registry.ts` — `McpContext`, `McpToolModule`, `registerModules`, and shared Zod schemas
-- `mcp/resources.ts` — Read-only MCP resources (`anime-bones://stats`, `cameras`, `poses`, `fx-macros`, `shots`, `environments`, `episode-board`)
+- `mcp/resources.ts` — Read-only MCP resources (`animeflux://stats`, `cameras`, `poses`, `fx-macros`, `shots`, `environments`, `episode-board`)
 - `mcp/tools/shots.ts` — `get_db_stats`, `list_shots` (with each shot's place in the story and the pinned shot), `get_shot`, `create_shot`, `update_shot_settings` (incl. `playbackMode`, `collisionMode`, `showCollisionContacts`), `reset_samurai_duel`
 - `mcp/tools/actors.ts` — `add_actor`, `update_actor` (incl. hand props), `remove_actor`
 - `mcp/tools/keyframes.ts` — `list_pose_presets` (built-in + custom), `list_bone_limits`, `set_keyframe` (partial `bones`, additive `boneDeltas`), `patch_bone`, `patch_root`, `delete_keyframe`
@@ -57,7 +57,7 @@ The studio follows the order a series is made in: story, scenes and script, voic
 
 The flow for an agent:
 
-1. `get_episode_board` first. It lists episodes with their scenes and each scene's stage progress and `nextStage`, scenes not in an episode yet, and shots in no scene. The same board is the resource `anime-bones://episode-board`.
+1. `get_episode_board` first. It lists episodes with their scenes and each scene's stage progress and `nextStage`, scenes not in an episode yet, and shots in no scene. The same board is the resource `animeflux://episode-board`.
 2. `create_scene` in an episode (episode ids come from the story), then write the script with `write_scene_script` (the whole script at once) or `add_script_line`, `update_script_line`, `delete_script_line` and `move_script_line` for single lines. Dialogue lines name their speaker with `characterId`. Use `get_scene` to read a scene back.
 3. `voice_scene_lines` speaks the dialogue with each speaker's assigned voice and places the takes in the scene's shot, one after another in script order. Real lengths are measured from the files. This calls the voice provider assigned to each speaker, which may be a paid service, so pass `lineIds` to voice only what you mean to. Lines that already have a current take are skipped unless `redo` is set. A failed line is reported and does not stop the rest.
 4. `fit_shot_to_dialogue` sets a shot's length to end just after its last voiced line.
@@ -187,7 +187,7 @@ npm run mcp
 ```
 
 Optional environment variable:
-- `ANIME_BONES_DB_PATH` — Override the SQLite file path (defaults to `<repo>/anime-bones.sqlite`).
+- `ANIMEFLUX_DB_PATH` — Override the SQLite file path (defaults to `<repo>/animeflux.sqlite`).
 
 ## Editing an episode
 
@@ -258,9 +258,9 @@ Copy-paste into Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/
 ```json
 {
   "mcpServers": {
-    "anime-bones-studio": {
+    "animeflux-studio": {
       "command": "npx",
-      "args": ["tsx", "/path/to/anime-bones-studio/mcp/server.ts"]
+      "args": ["tsx", "/path/to/AnimeFluxStudio/mcp/server.ts"]
     }
   }
 }

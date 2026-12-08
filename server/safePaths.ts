@@ -8,7 +8,7 @@ import path from 'node:path';
 
 /** Folders whose files may be read on a caller's say-so: the studio library, plus any the owner adds. */
 export function mediaRoots(): string[] {
-  const extra = (process.env.ANIME_BONES_EXTRA_MEDIA_ROOTS ?? '')
+  const extra = (process.env.ANIMEFLUX_EXTRA_MEDIA_ROOTS ?? '')
     .split(path.delimiter)
     .map((p) => p.trim())
     .filter(Boolean);
@@ -44,7 +44,7 @@ export function studioMediaPath(input: string, what = 'File'): string {
     if (inside(realRoot, real)) return real;
   }
   throw new Error(
-    `${what} must be inside the studio's assets or exports folder. Copy it there first, or add its folder to ANIME_BONES_EXTRA_MEDIA_ROOTS.`
+    `${what} must be inside the studio's assets or exports folder. Copy it there first, or add its folder to ANIMEFLUX_EXTRA_MEDIA_ROOTS.`
   );
 }
 

@@ -10,7 +10,7 @@ import {renderRange} from './episodeRender';
 import {deliverySchema,masteringSchema} from '../src/core/delivery';
 import type {MasteringReport} from './episodeMastering';
 import {currentSeriesId} from './series';
-import type {AnimeBonesDB} from './db';
+import type {AnimeFluxDB} from './db';
 
 export const exportSettings=z.object({mode:z.enum(['preview','export']).default('export'),range:renderRange.optional(),encoder:z.enum(['auto','nvenc','cpu']).optional(),deliveryPreset:deliverySchema.optional(),
   mastering:masteringSchema.nullable().optional(),
@@ -66,7 +66,7 @@ export function cancelSequenceJob(db:DatabaseSync,id:string) {
     .run(new Date().toISOString(),id);
   return getSequenceJob(db,id);
 }
-export async function startSequenceJob(db:AnimeBonesDB,seq:Sequence,revision:number|null,settings:Settings,source:'studio'|'mcp'='studio',cutId?:string) {
+export async function startSequenceJob(db:AnimeFluxDB,seq:Sequence,revision:number|null,settings:Settings,source:'studio'|'mcp'='studio',cutId?:string) {
   const frames=seq.clips.reduce((total,c)=>total+clipFrames(c,seq.fps),0),range=settings.range;
   if(!frames || (range && range.endFrame>frames))throw Error('Choose a nonempty range within the picture timeline.');
   ensureTable(db.raw);

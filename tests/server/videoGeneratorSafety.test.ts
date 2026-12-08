@@ -11,19 +11,19 @@ const DATA = path.join(TMP, 'data');
 fs.mkdirSync(DATA, { recursive: true });
 process.env.USERPROFILE = TMP;
 process.env.HOME = TMP;
-process.env.ANIME_BONES_SETTINGS_PATH = path.join(DATA, 'studio-settings.json');
-process.env.ANIME_BONES_DB_PATH = path.join(DATA, 'anime-bones.sqlite');
-for (const name of ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'FAL_KEY', 'ANIME_BONES_KEYS_FILE', 'ANIME_BONES_EXTRA_MEDIA_ROOTS']) {
+process.env.ANIMEFLUX_SETTINGS_PATH = path.join(DATA, 'studio-settings.json');
+process.env.ANIMEFLUX_DB_PATH = path.join(DATA, 'animeflux.sqlite');
+for (const name of ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'FAL_KEY', 'ANIMEFLUX_KEYS_FILE', 'ANIMEFLUX_EXTRA_MEDIA_ROOTS']) {
   delete process.env[name];
 }
-process.env.ANIME_BONES_LOG_LEVEL = 'error';
+process.env.ANIMEFLUX_LOG_LEVEL = 'error';
 
 if (!os.homedir().startsWith(TMP)) {
   throw new Error('Refusing to run: the home folder is not the test folder.');
 }
 
 const { initLogs } = await import('../../server/logger');
-initLogs({ dbPath: process.env.ANIME_BONES_DB_PATH, source: 'server' });
+initLogs({ dbPath: process.env.ANIMEFLUX_DB_PATH, source: 'server' });
 const { studioMediaPath, loopbackUrl, isHttpsHostUnder } = await import('../../server/safePaths');
 const { generateAnimeVideo } = await import('../../server/videoGenerator');
 
@@ -87,18 +87,18 @@ test('studioMediaPath rejects a missing file and an empty path', () => {
   assert.throws(() => studioMediaPath('', 'Guide'), /no path given/);
 });
 
-test('ANIME_BONES_EXTRA_MEDIA_ROOTS adds an extra allowed folder', () => {
+test('ANIMEFLUX_EXTRA_MEDIA_ROOTS adds an extra allowed folder', () => {
   const extra = fs.mkdtempSync(path.join(os.tmpdir(), 'safety-extra-'));
   const file = path.join(extra, 'clip.mp4');
   fs.writeFileSync(file, 'x');
-  const before = process.env.ANIME_BONES_EXTRA_MEDIA_ROOTS;
+  const before = process.env.ANIMEFLUX_EXTRA_MEDIA_ROOTS;
   try {
     assert.throws(() => studioMediaPath(file, 'Guide'), /assets or exports folder/);
-    process.env.ANIME_BONES_EXTRA_MEDIA_ROOTS = extra;
+    process.env.ANIMEFLUX_EXTRA_MEDIA_ROOTS = extra;
     assert.equal(studioMediaPath(file, 'Guide'), fs.realpathSync(file));
   } finally {
-    if (before === undefined) delete process.env.ANIME_BONES_EXTRA_MEDIA_ROOTS;
-    else process.env.ANIME_BONES_EXTRA_MEDIA_ROOTS = before;
+    if (before === undefined) delete process.env.ANIMEFLUX_EXTRA_MEDIA_ROOTS;
+    else process.env.ANIMEFLUX_EXTRA_MEDIA_ROOTS = before;
     fs.rmSync(extra, { recursive: true, force: true });
   }
 });

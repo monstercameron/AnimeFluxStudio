@@ -87,7 +87,7 @@ export const worldBibleModule: McpToolModule = {
       description: 'Delete an entry at its last-read revision. Remove links pointing to it first.',
       inputSchema: bibleVersionSchema.shape,
     }, async input => jsonResult(deleteBibleEntry(db.raw, input)));
-    server.registerResource('world-bible', 'anime-bones://world-bible', {
+    server.registerResource('world-bible', 'animeflux://world-bible', {
       title: 'World bible', mimeType: 'application/json', description: 'Complete project lore and linked world-building records.',
     }, async uri => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(listBibleEntries(db.raw)) }] }));
   },

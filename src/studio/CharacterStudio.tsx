@@ -225,7 +225,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
   const handleImportFile = async (file: File) => {
     setBusy(true);
     setErrorMsg(null);
-    setStatusMsg('Importing sheet into Anime Bones SQLite + assets/characters/...');
+    setStatusMsg('Importing sheet into AnimeFlux SQLite + assets/characters/...');
     try {
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();

@@ -74,7 +74,7 @@ export const DRAMA3_VOICES: Drama3VoicePreset[] = [
 
 export function getDrama3Paths(): Drama3Paths {
   const root =
-    process.env.ANIME_BONES_DRAMA3_ROOT ||
+    process.env.ANIMEFLUX_DRAMA3_ROOT ||
     path.resolve(process.cwd(), 'local-drama3');
   return {
     root,
@@ -108,7 +108,7 @@ export function getDrama3Status() {
     checkpoint,
     problem: ready
       ? null
-      : 'Fish Audio Drama 3 CUDA engine or Q4 checkpoint not found. Install it under local-drama3/ or set ANIME_BONES_DRAMA3_ROOT to its folder.',
+      : 'Fish Audio Drama 3 CUDA engine or Q4 checkpoint not found. Install it under local-drama3/ or set ANIMEFLUX_DRAMA3_ROOT to its folder.',
   };
 }
 
@@ -252,7 +252,7 @@ export async function saveCharacterVoiceAnchor(opts: {
   if (ext === 'wav') {
     await fsp.writeFile(filePath, opts.buffer);
   } else {
-    const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'anime-bones-anchor-'));
+    const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'animeflux-anchor-'));
     const rawPath = path.join(tmpDir, `input.${ext}`);
     try {
       await fsp.writeFile(rawPath, opts.buffer);
@@ -311,7 +311,7 @@ export async function synthesizeWithDrama3(opts: {
   const refText = (opts.referenceText || '').trim();
   const cloned = Boolean(refPath);
 
-  const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'anime-bones-drama3-'));
+  const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'animeflux-drama3-'));
   const inputPath = path.join(tempDir, 'request.json');
   const outDir = path.join(tempDir, 'output');
   const wavPath = path.join(outDir, 'render.wav');
@@ -320,7 +320,7 @@ export async function synthesizeWithDrama3(opts: {
     await fsp.mkdir(outDir, { recursive: true });
     const args: string[] = [];
 
-    const lowVram = process.env.ANIME_BONES_DRAMA3_DISK_EXPERTS === '1';
+    const lowVram = process.env.ANIMEFLUX_DRAMA3_DISK_EXPERTS === '1';
     const sessionArgs = lowVram
       ? [
           '--session-option', 'fish_drama3.cpu_expert_layers=0',

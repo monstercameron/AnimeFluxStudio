@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanDefaults, FACTORY_DEFAULTS, type StudioDefaults } from '../src/core/studioSettings';
 import { addLogSecret, createLogger } from './logger';
+import { dbFileIn, defaultKeysPath } from './legacyName';
 
 const log = createLogger('settings');
 
@@ -66,28 +67,28 @@ function projectRoot(): string {
 
 /** The settings file sits beside the database. */
 export function settingsFilePath(): string {
-  if (process.env.ANIME_BONES_SETTINGS_PATH) return path.resolve(process.env.ANIME_BONES_SETTINGS_PATH);
-  const dbPath = process.env.ANIME_BONES_DB_PATH ?? path.join(projectRoot(), 'anime-bones.sqlite');
+  if (process.env.ANIMEFLUX_SETTINGS_PATH) return path.resolve(process.env.ANIMEFLUX_SETTINGS_PATH);
+  const dbPath = process.env.ANIMEFLUX_DB_PATH ?? dbFileIn(projectRoot());
   return path.join(path.dirname(path.resolve(dbPath)), 'studio-settings.json');
 }
 
 /** The environment variable that renames a service's line in the keys file, for a file that uses other names. */
 const VARIABLE_OVERRIDES: Record<ServiceId, string> = {
-  elevenLabs: 'ANIME_BONES_ELEVENLABS_KEY_VARIABLE',
-  openai: 'ANIME_BONES_OPENAI_KEY_VARIABLE',
-  fal: 'ANIME_BONES_FAL_KEY_VARIABLE',
+  elevenLabs: 'ANIMEFLUX_ELEVENLABS_KEY_VARIABLE',
+  openai: 'ANIMEFLUX_OPENAI_KEY_VARIABLE',
+  fal: 'ANIMEFLUX_FAL_KEY_VARIABLE',
 };
 
 /**
  * Where a keys file is looked for unless the person names another in Settings: the file named by
- * ANIME_BONES_KEYS_FILE, else `keys.env` in a `.anime-bones` folder in the home folder. The line read for a
- * service is the usual variable name unless ANIME_BONES_<SERVICE>_KEY_VARIABLE gives another.
+ * ANIMEFLUX_KEYS_FILE, else `keys.env` in a `.animeflux` folder in the home folder (`.anime-bones` if that exists). The line read for a
+ * service is the usual variable name unless ANIMEFLUX_<SERVICE>_KEY_VARIABLE gives another.
  */
 export function defaultKeyFile(service: ServiceId = 'elevenLabs'): KeyFileRef {
-  const file = (process.env.ANIME_BONES_KEYS_FILE ?? '').trim();
+  const file = (process.env.ANIMEFLUX_KEYS_FILE ?? '').trim();
   const variable = (process.env[VARIABLE_OVERRIDES[service]] ?? '').trim();
   return {
-    path: file ? path.resolve(file) : path.join(os.homedir(), '.anime-bones', 'keys.env'),
+    path: file ? path.resolve(file) : defaultKeysPath(),
     variable: VARIABLE_NAME.test(variable) ? variable : ENV_KEYS[service],
   };
 }

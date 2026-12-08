@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { AnimeBonesDB } from '../server/db';
+import { AnimeFluxDB } from '../server/db';
 import { currentSeriesId, defaultShotId } from '../server/series';
 import { createLogger, withLogContext } from '../server/logger';
 import { createBackup } from '../server/backups';
@@ -11,7 +11,7 @@ import { clonePose } from '../src/core/timing';
 import type { PoseData, ShotState } from '../src/core/types';
 
 export interface McpContext {
-  db: AnimeBonesDB;
+  db: AnimeFluxDB;
 }
 
 export interface McpToolModule {

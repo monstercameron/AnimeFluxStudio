@@ -28,7 +28,7 @@
 
 ---
 
-## 3. Recommended "Anime Bones" Master Audio Pipeline (Best of Both Worlds)
+## 3. Recommended "AnimeFlux" Master Audio Pipeline (Best of Both Worlds)
 1. **Step 1 — Dry Dialogue Stem**: Generate character lines in **Voice & Audio** (ElevenLabs, local Kokoro/XTTS/Fish, or offline SAPI).
 2. **Step 2 — Mux Dry Dialogue into `guide.mp4`**: Combine the 3D layout render + dry dialogue stem (no BGM/SFX) and send to Seedance 2.5 R2V with `"quoted dialogue"` in the prompt → **frame-accurate native anime lip-sync**.
 3. **Step 3 — Post-Paint Master Mux (FFmpeg)**: Strip Seedance's re-synthesized audio from the painted video and mux back our **pristine master audio mix** (lossless ElevenLabs/local dialogue + crisp SFX + Music BGM):

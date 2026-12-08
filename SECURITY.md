@@ -13,7 +13,7 @@ Include what you found, the steps to reproduce it, and which part of the studio 
 
 ## Threat model
 
-Anime Bones Studio is a local tool for one person working on one computer.
+AnimeFlux Studio is a local tool for one person working on one computer.
 
 - The studio server runs inside the Vite dev server. It is meant to be reached on localhost only.
 - It runs ffmpeg, Python workers and local model programs with the permissions of the user who started it.
@@ -33,7 +33,7 @@ Anime Bones Studio is a local tool for one person working on one computer.
 
 The page and an AI agent connected through MCP can both ask the studio to read files and call services. An agent that has read untrusted text (a web page, a document, a file name) can be steered, so the studio checks what it is asked to do.
 
-- **Files.** A guide video, depth or mask pass, reference picture or voice sample named by a caller must be inside `assets/` or `exports/` (links are followed before the check). Other folders can be allowed with `ANIME_BONES_EXTRA_MEDIA_ROOTS`. Reference pictures must be PNG, JPEG or WebP by content, and a voice sample must be a real audio file. See `server/safePaths.ts`.
+- **Files.** A guide video, depth or mask pass, reference picture or voice sample named by a caller must be inside `assets/` or `exports/` (links are followed before the check). Other folders can be allowed with `ANIMEFLUX_EXTRA_MEDIA_ROOTS`. Reference pictures must be PNG, JPEG or WebP by content, and a voice sample must be a real audio file. See `server/safePaths.ts`.
 - **The OpenAI key.** The saved key is sent only to the address set in Settings (or `OPENAI_BASE_URL`). A call that names another address must bring its own key.
 - **The fal.ai key.** It is sent only to addresses under `fal.run`, including when a status address is read back from a job file on disk.
 - **Local engines.** A ComfyUI or local speech address named by a caller must be localhost. An address set in the environment by the owner is trusted.
@@ -53,5 +53,5 @@ Known limits: the address check and the fetch are two steps, so a name whose add
 - Set spending limits with ElevenLabs, OpenAI and fal.ai, and check them regularly.
 - Only point `OPENAI_BASE_URL` or the service address in Settings at a service you trust. The OpenAI key is sent to that address.
 - If you connect an AI agent, give it only the material you want it to act on. The checks above limit what a steered agent can send out of the studio, but an agent can still change or delete the project's own data (backups are taken before destructive tools).
-- Keep keys in a file outside the repository (`~/.anime-bones/keys.env`) or in `.env`, which is ignored by git.
+- Keep keys in a file outside the repository (`~/.animeflux/keys.env`) or in `.env`, which is ignored by git.
 - Check log lines for keys before you share them in an issue.

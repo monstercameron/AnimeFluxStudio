@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Anime Bones — screening room
+   AnimeFlux — screening room
    Sumi ink, unbleached silk, and the green of an animator's timesheet.
    Red and blue belong to the two fighters, so the interface never uses them.
    ========================================================================== */
@@ -581,7 +581,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
     linear-gradient(currentColor, currentColor) right center / 9px 4px no-repeat;
 }
 
-/* The series this window works in: read as part of the title, "Anime Bones / Limit Breakers" */
+/* The series this window works in: read as part of the title, "AnimeFlux / Limit Breakers" */
 .series-trigger {
   display: inline-flex;
   align-items: center;

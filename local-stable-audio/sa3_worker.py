@@ -1,4 +1,4 @@
-"""Local Stable Audio 3 Medium CUDA worker for Anime Bones Studio.
+"""Local Stable Audio 3 Medium CUDA worker for AnimeFlux Studio.
 
 Runs a lightweight localhost HTTP server that keeps `stabilityai/stable-audio-3-medium`
 warm in VRAM across SFX/music requests so subsequent generations finish in ~1-2s,

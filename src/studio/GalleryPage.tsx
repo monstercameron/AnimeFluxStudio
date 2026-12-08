@@ -109,7 +109,7 @@ const KIND_ORDER: KindFilter[] = ['image', 'props', 'video', 'voices', 'audio', 
 const isVoiceRow = (r: { item: GalleryItem }) => r.item.kind === 'audio' && r.item.origin?.what === 'Dialogue';
 const isPropRow = (r: { item: GalleryItem }) => r.item.origin?.what === 'Prop' || r.item.path.startsWith('assets/props/');
 
-const PREFS_KEY = 'anime-bones:gallery:v1';
+const PREFS_KEY = 'animeflux:gallery:v1';
 interface Prefs {
   sort: Sort;
   everySeries: boolean;

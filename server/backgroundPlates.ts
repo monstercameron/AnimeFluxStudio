@@ -11,7 +11,7 @@ import { describeEnvironment, resolveEnvironment } from '../src/core/environment
 import { plateCutsInRange, plateFileBase, plateShotDir, segmentPlateCuts } from '../src/core/backgroundPlates';
 import type { CameraPresetId, ShotState } from '../src/core/types';
 import { callGptImageApi } from './characterCreator';
-import type { AnimeBonesDB } from './db';
+import type { AnimeFluxDB } from './db';
 import { updateJob } from './jobs';
 import { createLogger } from './logger';
 import { runFfmpeg } from './videoExporter';
@@ -100,7 +100,7 @@ function paintedFile(dir: string, base: string): string | null {
 }
 
 /** Saves plates rendered in the browser, replacing earlier plates of the same cuts. */
-export function saveBackgroundPlates(db: AnimeBonesDB, shotId: string, plates: PlateInput[]): PlateRecord[] {
+export function saveBackgroundPlates(db: AnimeFluxDB, shotId: string, plates: PlateInput[]): PlateRecord[] {
   const shot = db.loadShot(shotId);
   const dir = shotDir(shotId);
   const m = readManifest(shotId);
@@ -144,7 +144,7 @@ function pngSize(buf: Buffer): { width: number; height: number } {
 }
 
 /** The shot's plates, in cut order, each with its painted version when there is one. */
-export function listBackgroundPlates(db: AnimeBonesDB, shotId: string): PlateRecord[] {
+export function listBackgroundPlates(db: AnimeFluxDB, shotId: string): PlateRecord[] {
   const shot = db.loadShot(shotId);
   const dir = shotDir(shotId);
   const m = readManifest(shotId);
@@ -175,7 +175,7 @@ export function listBackgroundPlates(db: AnimeBonesDB, shotId: string): PlateRec
  * The background images for one Seedance pass, in the order its prompt names them (see
  * segmentPlateCuts). Cuts without a saved plate are left out.
  */
-export function segmentPlateImages(db: AnimeBonesDB, shotId: string, shot: ShotState, segStart: number, segEnd: number, taken?: number) {
+export function segmentPlateImages(db: AnimeFluxDB, shotId: string, shot: ShotState, segStart: number, segEnd: number, taken?: number) {
   const plates = listBackgroundPlates(db, shotId);
   return segmentPlateCuts(shot, segStart, segEnd, taken)
     .map((cut) => plates.find((p) => p.cutId === cut.id))
@@ -213,7 +213,7 @@ const PAINT_SIZE = { width: 1536, height: 1024 } as const;
  * match the first (or the environment's own painting, when there is one), so all angles of a place agree.
  */
 export async function paintBackgroundPlates(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   shotId: string,
   opts: { cutIds?: string[]; redo?: boolean; model?: string; quality?: 'low' | 'medium' | 'high'; styleImagePath?: string }
 ): Promise<{ painted: PlateRecord[]; skipped: string[]; failed: Array<{ cutId: string; error: string }> }> {

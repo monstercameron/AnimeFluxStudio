@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { getPropDef } from '../src/core/props';
 import type { CharacterPalette, HairProxyStyle, PropId, ProportionPreset } from '../src/core/types';
-import type { AnimeBonesDB, CharacterConceptRecord, CharacterSheetRecord, ConceptViewSlot } from './db';
+import type { AnimeFluxDB, CharacterConceptRecord, CharacterSheetRecord, ConceptViewSlot } from './db';
 import { currentServiceKey } from './settings';
 import { openaiBaseUrl } from './serviceKeys';
 import { addLogSecret, createLogger } from './logger';
@@ -55,7 +55,7 @@ export function buildConceptViewPrompt(
 }
 
 export function saveConceptImageBuffer(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: {
     characterId: string;
     viewSlot: ConceptViewSlot;
@@ -318,7 +318,7 @@ async function requestGptImages(opts: GptImageCall): Promise<Omit<GptImageResult
 }
 
 export async function generateConceptViewViaOpenAI(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: GptImageParams & {
     characterId: string;
     viewSlot: ConceptViewSlot;
@@ -344,7 +344,7 @@ export async function generateConceptViewViaOpenAI(
 }
 
 /** The cast member's name for the queue, or the id when it cannot be looked up. */
-function conceptCharacterName(db: AnimeBonesDB, characterId: string): string {
+function conceptCharacterName(db: AnimeFluxDB, characterId: string): string {
   try {
     const row = db.raw.prepare('SELECT name FROM character_roster WHERE id = ?').get(characterId) as { name?: string } | undefined;
     return row?.name || characterId;
@@ -408,7 +408,7 @@ export function getCharactersAssetDir(): string {
 }
 
 export function saveSheetImageBuffer(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: {
     shotId: string;
     actorId: string;
@@ -446,7 +446,7 @@ export function saveSheetImageBuffer(
 }
 
 export async function generateCharacterSheetViaOpenAI(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: GptImageParams & {
     shotId: string;
     actorId: string;

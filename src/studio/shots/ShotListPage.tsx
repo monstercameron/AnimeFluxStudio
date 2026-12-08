@@ -29,7 +29,7 @@ const log = createClientLogger('shotlist');
 
 /** Which price the rows show: the size each shot is set to, or one size for every shot. */
 type PriceAt = 'set' | BreakdownResolution;
-const PRICE_KEY = 'anime-bones:shotlist:price';
+const PRICE_KEY = 'animeflux:shotlist:price';
 const PRICE_CHOICES: Array<{ id: PriceAt; label: string }> = [
   { id: 'set', label: 'As set' },
   ...BREAKDOWN_RESOLUTIONS.map((r) => ({ id: r as PriceAt, label: r })),

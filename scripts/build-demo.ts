@@ -6,7 +6,7 @@
 //   npm run demo:build -- --no-site data and media, without rebuilding the app
 //
 // What it does, in order:
-//   1. Copies anime-bones.sqlite to a temporary folder. The real project is only ever read.
+//   1. Copies animeflux.sqlite to a temporary folder. The real project is only ever read.
 //   2. Dresses the copy: one series, the finished cut as the series cut, the story outline from
 //      scripts/demo-story.ts, and each shot's sound taken from the cut's sound cues.
 //   3. Calls the real server code for everything the pages ask for and keeps the answers.
@@ -22,6 +22,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { DEMO_STORY } from './demo-story';
+import { dbFileIn } from '../server/legacyName';
 
 const ROOT = process.cwd();
 const OUT = path.join(ROOT, 'docs');
@@ -41,33 +42,34 @@ const VIEW_SLOTS = ['main_portrait', 'front_full', 'action_pose', 'side_back', '
 const say = (text: string) => console.log(`[demo] ${text}`);
 const mb = (bytes: number) => (bytes / 1e6).toFixed(1) + ' MB';
 
-if (!fs.existsSync(path.join(ROOT, 'anime-bones.sqlite'))) {
-  console.error('Run this from the studio folder, next to anime-bones.sqlite.');
+const SOURCE_DB = dbFileIn(ROOT);
+if (!fs.existsSync(SOURCE_DB)) {
+  console.error('Run this from the studio folder, next to animeflux.sqlite.');
   process.exit(1);
 }
 
 // ---------------------------------------------------------------- 1. a copy of the project
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'anime-bones-demo-'));
-const dbPath = path.join(tmp, 'anime-bones.sqlite');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'animeflux-demo-'));
+const dbPath = path.join(tmp, 'animeflux.sqlite');
 {
-  const source = new DatabaseSync(path.join(ROOT, 'anime-bones.sqlite'), { readOnly: true });
+  const source = new DatabaseSync(SOURCE_DB, { readOnly: true });
   source.exec(`VACUUM INTO '${dbPath.replace(/'/g, "''")}'`);
   source.close();
 }
 // The server reads these as it loads: its own settings file, a quiet log, and no real keys
-process.env.ANIME_BONES_SETTINGS_PATH = path.join(tmp, 'studio-settings.json');
-process.env.ANIME_BONES_KEYS_FILE = path.join(tmp, 'no-keys.env');
-process.env.ANIME_BONES_LOG_LEVEL = 'error';
+process.env.ANIMEFLUX_SETTINGS_PATH = path.join(tmp, 'studio-settings.json');
+process.env.ANIMEFLUX_KEYS_FILE = path.join(tmp, 'no-keys.env');
+process.env.ANIMEFLUX_LOG_LEVEL = 'error';
 const KEY_VARS = ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'FAL_KEY'];
 for (const name of KEY_VARS) delete process.env[name];
 
-const { AnimeBonesDB } = await import('../server/db');
+const { AnimeFluxDB } = await import('../server/db');
 const { appRouter } = await import('../server/trpcRouter');
 const { runInSeries } = await import('../server/series');
 const { clipFrames } = await import('../src/core/sequence');
 
-const db = new AnimeBonesDB(dbPath);
+const db = new AnimeFluxDB(dbPath);
 const raw: DatabaseSync = db.raw;
 const caller = appRouter.createCaller({ db }) as any;
 
@@ -428,7 +430,7 @@ function curate(): Set<string> {
     catalog.problem = null;
   }
   const stats = one('stats');
-  if (stats) stats.dbPath = 'anime-bones.sqlite';
+  if (stats) stats.dbPath = 'animeflux.sqlite';
 
   // What the pages themselves need
   const LATER = new Set(['scanGallery', 'queue.list', 'queue.get', 'listSequenceExports', 'getSequenceExport', 'audioGenerationSettings']);
@@ -609,7 +611,7 @@ const NOT_FOUND = `<!doctype html>
   <head>
     <meta charset="UTF-8" />
     <meta name="color-scheme" content="dark" />
-    <title>Anime Bones</title>
+    <title>AnimeFlux</title>
     <script>
       // A page of the studio was asked for by its address. Find the folder the site lives in (the part
       // before the page's name), remember the page, and open the front page, which goes to it.
@@ -621,14 +623,14 @@ const NOT_FOUND = `<!doctype html>
         if (at < 0) at = /\\.github\\.io$/.test(location.hostname) && parts.length ? 1 : 0;
         var base = '/' + parts.slice(0, at).join('/') + (at ? '/' : '');
         var wanted = '/' + parts.slice(at).join('/') + location.search + location.hash;
-        try { if (wanted !== '/') sessionStorage.setItem('anime-bones:demo:deep', wanted); } catch (e) {}
+        try { if (wanted !== '/') sessionStorage.setItem('animeflux:demo:deep', wanted); } catch (e) {}
         location.replace(base);
       })();
     </script>
   </head>
   <body style="background:#151311;color:#cfc8ba;font-family:sans-serif;padding:32px">
     <p>Opening the studio…</p>
-    <noscript>The Anime Bones demo needs JavaScript.</noscript>
+    <noscript>The AnimeFlux demo needs JavaScript.</noscript>
   </body>
 </html>
 `;

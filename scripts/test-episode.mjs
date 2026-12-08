@@ -15,7 +15,7 @@ let client;
 async function connect(){
   client=new Client({name:'episode-integration',version:'1'});
   await client.connect(new StdioClientTransport({command:process.execPath,args:['--import',import.meta.resolve('tsx'),path.join(repo,'mcp/server.ts')],
-    cwd:tmp,env:{...process.env,ANIME_BONES_DB_PATH:path.join(tmp,'test.sqlite'),ANIME_BONES_SERIES:'main'},stderr:'pipe'}));
+    cwd:tmp,env:{...process.env,ANIMEFLUX_DB_PATH:path.join(tmp,'test.sqlite'),ANIMEFLUX_SERIES:'main'},stderr:'pipe'}));
   await client.listTools();
 }
 async function raw(name,args={}){return client.callTool({name,arguments:args},undefined,{timeout:90000});}

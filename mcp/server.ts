@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { AnimeBonesDB } from '../server/db';
+import { AnimeFluxDB } from '../server/db';
+import { dbFileIn } from '../server/legacyName';
 import { registerModules, McpToolModule } from './registry';
 import { registerResources } from './resources';
 import { shotsModule } from './tools/shots';
@@ -36,7 +37,7 @@ import { createBackup } from '../server/backups';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_DB_PATH =
-  process.env.ANIME_BONES_DB_PATH ?? path.resolve(__dirname, '..', 'anime-bones.sqlite');
+  process.env.ANIMEFLUX_DB_PATH ?? dbFileIn(path.resolve(__dirname, '..'));
 
 const TOOL_MODULES: McpToolModule[] = [
   shotsModule,
@@ -66,22 +67,22 @@ const TOOL_MODULES: McpToolModule[] = [
 const log = createLogger('mcp');
 
 async function main() {
-  if (!process.env.ANIME_BONES_DB_PATH) process.chdir(path.resolve(__dirname,'..'));
+  if (!process.env.ANIMEFLUX_DB_PATH) process.chdir(path.resolve(__dirname,'..'));
   initLogs({ dbPath: DEFAULT_DB_PATH, source: 'mcp' });
   // Renders an agent starts show in the studio's Queue as the agent's
   setJobSource('mcp');
-  const db = new AnimeBonesDB(DEFAULT_DB_PATH);
+  const db = new AnimeFluxDB(DEFAULT_DB_PATH);
   const server = new McpServer({
-    name: 'anime-bones-studio',
+    name: 'animeflux-studio',
     version: '0.1.0',
   });
 
   const ctx = { db };
 
-  // This connection works in its own series: the one named in ANIME_BONES_SERIES, else the one the
+  // This connection works in its own series: the one named in ANIMEFLUX_SERIES, else the one the
   // studio has open right now. switch_series moves only this connection, so many agents can each
   // work on their own story at once.
-  const startSeries = process.env.ANIME_BONES_SERIES || getActiveSeriesId(db.raw);
+  const startSeries = process.env.ANIMEFLUX_SERIES || getActiveSeriesId(db.raw);
   try {
     pinProcessSeries(db.raw, startSeries);
   } catch {
@@ -102,7 +103,7 @@ async function main() {
   await server.connect(transport);
   log.info('started', { modules: TOOL_MODULES.length, db: db.dbPath, series: getActiveSeriesId(db.raw), logs: logsDir() });
   // The host reads stderr; one line saying the server is up
-  process.stderr.write(`[anime-bones-mcp] Stdio MCP server ready (${TOOL_MODULES.length} modules, db: ${db.dbPath})\n`);
+  process.stderr.write(`[animeflux-mcp] Stdio MCP server ready (${TOOL_MODULES.length} modules, db: ${db.dbPath})\n`);
 }
 
 process.on('uncaughtException', (err) => log.error('uncaught', err));

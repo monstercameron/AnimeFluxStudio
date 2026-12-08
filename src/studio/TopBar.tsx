@@ -22,9 +22,9 @@ export const TopBar: React.FC<TopBarProps> = ({ page, seriesMenu }) => {
   const folded = useMediaQuery(NAV_FOLDS_BELOW);
   return (
     <header className="topbar">
-      <a className="brand" href={pageHref('stage')} aria-label="Anime Bones, go to the screening room">
+      <a className="brand" href={pageHref('stage')} aria-label="AnimeFlux, go to the screening room">
         <i className="brand-mark" aria-hidden="true" />
-        Anime Bones
+        AnimeFlux
       </a>
       {seriesMenu}
       <ShotMenu />

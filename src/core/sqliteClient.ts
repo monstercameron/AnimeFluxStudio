@@ -17,7 +17,7 @@ export interface DbStats {
 }
 
 // v2: the duel moved to its own demo series, so every window starts there once
-const SERIES_KEY = 'anime-bones:series:v2';
+const SERIES_KEY = 'animeflux:series:v2';
 const FIRST_SHOT_ID = 'samurai-duel-60s';
 
 function storedSeries(): string {
@@ -42,7 +42,7 @@ export const currentSeriesId = () => seriesId;
 /** True while the window shows the series the studio first shipped with (the samurai duel). */
 export const onFirstShot = () => DEFAULT_SHOT_ID === FIRST_SHOT_ID;
 
-const shotKey = (id: string) => `anime-bones:shot:v1:${id}`;
+const shotKey = (id: string) => `animeflux:shot:v1:${id}`;
 
 function rememberedShot(id: string): string | null {
   try {

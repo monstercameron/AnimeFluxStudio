@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import type { AnimeBonesDB, AudioProviderKind, AudioTrackKind, AudioTrackRecord, CharacterVoiceRecord } from './db';
+import type { AnimeFluxDB, AudioProviderKind, AudioTrackKind, AudioTrackRecord, CharacterVoiceRecord } from './db';
 import { DRAMA3_VOICES, assertReferenceAudioExt, drama3Tags, getDrama3Status, saveCharacterVoiceAnchor, synthesizeWithDrama3 } from './drama3Engine';
 import { loopbackUrl, studioMediaPath } from './safePaths';
 import { generateWithStableAudio3, getStableAudioStatus } from './stableAudioEngine';
@@ -503,7 +503,7 @@ export async function cloneVoiceFromSamples(opts: {
 }
 
 /** Deletes a voice from the ElevenLabs account and from any cast member who was using it. */
-export async function deleteAccountVoice(db: AnimeBonesDB, voiceId: string): Promise<{ unassigned: string[] }> {
+export async function deleteAccountVoice(db: AnimeFluxDB, voiceId: string): Promise<{ unassigned: string[] }> {
   await log.span('voice.delete', { voiceId }, () =>
     callElevenLabs(`/v1/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' }, 'delete the voice')
   );
@@ -527,7 +527,7 @@ function serviceForProvider(provider: AudioProviderKind): JobService {
  * Who will speak a cast member's line, for the queue. Mirrors speechOptionsFor: a cast member with no
  * voice (or a half-set one) is spoken by the built-in Windows voice.
  */
-export function voiceServiceFor(db: AnimeBonesDB, characterId: string, overrides: { provider?: AudioProviderKind; voiceId?: string } = {}): JobService {
+export function voiceServiceFor(db: AnimeFluxDB, characterId: string, overrides: { provider?: AudioProviderKind; voiceId?: string } = {}): JobService {
   const assigned = db.listCharacterVoices().find((v) => v.characterId === characterId);
   const provider = overrides.provider ?? assigned?.provider;
   const voiceId = overrides.voiceId ?? assigned?.voiceId;
@@ -535,7 +535,7 @@ export function voiceServiceFor(db: AnimeBonesDB, characterId: string, overrides
 }
 
 /** "Kuro: You came alone." The cast member's name when it can be looked up, else the id. */
-export function voiceJobLabel(db: AnimeBonesDB, characterId: string, text: string): string {
+export function voiceJobLabel(db: AnimeFluxDB, characterId: string, text: string): string {
   let name = characterId;
   try {
     const row = db.raw.prepare('SELECT name FROM character_roster WHERE id = ?').get(characterId) as { name?: string } | undefined;
@@ -593,22 +593,22 @@ async function synthesizeWithWindowsVoice(text: string, voiceName: string, rate:
   if (process.platform !== 'win32') {
     throw new Error('The built-in voices are only available when the studio runs on Windows. Connect ElevenLabs to use its voices.');
   }
-  const outPath = path.join(os.tmpdir(), `anime-bones-voice-${process.pid}-${Date.now()}-${Math.round(Math.random() * 1e6)}.wav`);
+  const outPath = path.join(os.tmpdir(), `animeflux-voice-${process.pid}-${Date.now()}-${Math.round(Math.random() * 1e6)}.wav`);
   try {
     await runPowerShell(
       `Add-Type -AssemblyName System.Speech
        $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
        # If the named voice is not installed, Windows uses its default voice; the line still speaks.
-       try { $s.SelectVoice($env:ANIME_BONES_VOICE) } catch {}
-       $s.Rate = [int]$env:ANIME_BONES_RATE
-       $s.SetOutputToWaveFile($env:ANIME_BONES_OUT)
-       $s.Speak($env:ANIME_BONES_TEXT)
+       try { $s.SelectVoice($env:ANIMEFLUX_VOICE) } catch {}
+       $s.Rate = [int]$env:ANIMEFLUX_RATE
+       $s.SetOutputToWaveFile($env:ANIMEFLUX_OUT)
+       $s.Speak($env:ANIMEFLUX_TEXT)
        $s.Dispose()`,
       {
-        ANIME_BONES_VOICE: voiceName,
-        ANIME_BONES_RATE: String(Math.max(-6, Math.min(6, Math.round(rate)))),
-        ANIME_BONES_OUT: outPath,
-        ANIME_BONES_TEXT: text,
+        ANIMEFLUX_VOICE: voiceName,
+        ANIMEFLUX_RATE: String(Math.max(-6, Math.min(6, Math.round(rate)))),
+        ANIMEFLUX_OUT: outPath,
+        ANIMEFLUX_TEXT: text,
       }
     );
     return fs.readFileSync(outPath);
@@ -777,7 +777,7 @@ function speechOptionsFor(assigned: CharacterVoiceRecord | undefined, text: stri
  * - or a local WAV/audio file path
  */
 export async function lockDrama3VoiceAnchor(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: {
     characterId: string;
     voiceName: string;
@@ -853,7 +853,7 @@ export function getAudioAssetDir(): string {
 }
 
 export function saveAudioBuffer(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: {
     shotId: string;
     kind: AudioTrackKind;
@@ -908,7 +908,7 @@ export class AudioTrackError extends Error {}
  * itself is not touched. Only the fields given change.
  */
 export function updateAudioTrack(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   id: string,
   patch: { startTime?: number; volume?: number; label?: string; durationSec?: number }
 ): AudioTrackRecord {
@@ -942,7 +942,7 @@ export function updateAudioTrack(
 }
 
 /** Removes a track from its shot, along with the audio file the studio saved for it. */
-export function deleteAudioTrack(db: AnimeBonesDB, id: string): void {
+export function deleteAudioTrack(db: AnimeFluxDB, id: string): void {
   const track = db.getAudioTrack(id);
   db.deleteAudioTrack(id);
   if (!track) {
@@ -959,7 +959,7 @@ export function deleteAudioTrack(db: AnimeBonesDB, id: string): void {
 
 /** Speaks a line with a cast member's voice and places it in a shot. */
 export async function generateVoiceLine(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: {
     shotId: string;
     characterId: string;
@@ -1068,7 +1068,7 @@ function resolveSfxProvider(requested?: SfxProviderKind): SfxProviderKind {
   return getStableAudioStatus().available ? 'stable-audio-3' : 'elevenlabs';
 }
 
-export function generateSoundEffectOrMusic(db: AnimeBonesDB, opts: SoundOptions): Promise<AudioTrackRecord> {
+export function generateSoundEffectOrMusic(db: AnimeFluxDB, opts: SoundOptions): Promise<AudioTrackRecord> {
   const provider = resolveSfxProvider(opts.provider);
   return runJob(
     {
@@ -1083,7 +1083,7 @@ export function generateSoundEffectOrMusic(db: AnimeBonesDB, opts: SoundOptions)
 }
 
 async function makeSoundEffectOrMusic(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: SoundOptions & { provider: SfxProviderKind }
 ): Promise<AudioTrackRecord> {
   const defaults = getDefaults();

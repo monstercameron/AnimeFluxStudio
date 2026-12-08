@@ -23,7 +23,7 @@ import './queue.css';
 const log = createClientLogger('queue');
 
 type Scope = 'series' | 'all';
-const SCOPE_KEY = 'anime-bones:queue:scope';
+const SCOPE_KEY = 'animeflux:queue:scope';
 /** Finished jobs shown at first; the rest wait behind "Show earlier". */
 const PAGE_OF_FINISHED = 40;
 

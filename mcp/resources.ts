@@ -10,10 +10,10 @@ import type { McpContext } from './registry';
 export function registerResources(server: McpServer, ctx: McpContext): void {
   server.registerResource(
     'db-stats',
-    'anime-bones://stats',
+    'animeflux://stats',
     {
       title: 'SQLite Database Stats',
-      description: 'Live normalized row counts and path for anime-bones.sqlite',
+      description: 'Live normalized row counts and path for animeflux.sqlite',
       mimeType: 'application/json',
     },
     async (uri) => ({
@@ -29,7 +29,7 @@ export function registerResources(server: McpServer, ctx: McpContext): void {
 
   server.registerResource(
     'camera-presets',
-    'anime-bones://cameras',
+    'animeflux://cameras',
     {
       title: 'Anime Camera Stockpile',
       description: 'All 24 anime camera presets with focal lengths, Dutch roll, and prompt clauses',
@@ -48,7 +48,7 @@ export function registerResources(server: McpServer, ctx: McpContext): void {
 
   server.registerResource(
     'pose-presets',
-    'anime-bones://poses',
+    'animeflux://poses',
     {
       title: 'Anime Pose Presets',
       description: 'All built-in anime pose presets across Combat, Action, Power, and Acting categories',
@@ -67,7 +67,7 @@ export function registerResources(server: McpServer, ctx: McpContext): void {
 
   server.registerResource(
     'fx-macros',
-    'anime-bones://fx-macros',
+    'animeflux://fx-macros',
     {
       title: 'Sakuga FX Macro Library',
       description: 'All available sakuga FX macros with default durations and Seedance prompt cues',
@@ -86,10 +86,10 @@ export function registerResources(server: McpServer, ctx: McpContext): void {
 
   server.registerResource(
     'shots-list',
-    'anime-bones://shots',
+    'animeflux://shots',
     {
       title: 'Saved Shots',
-      description: 'List of all shots stored in anime-bones.sqlite',
+      description: 'List of all shots stored in animeflux.sqlite',
       mimeType: 'application/json',
     },
     async (uri) => ({
@@ -112,7 +112,7 @@ export function registerResources(server: McpServer, ctx: McpContext): void {
 
   server.registerResource(
     'environments',
-    'anime-bones://environments',
+    'animeflux://environments',
     {
       title: 'Environment Presets & Stage Prop Kinds',
       description: 'Ready-made stages (lighting, weather, set pieces) and the set-piece kinds you can place',
@@ -131,7 +131,7 @@ export function registerResources(server: McpServer, ctx: McpContext): void {
 
   server.registerResource(
     'episode-board',
-    'anime-bones://episode-board',
+    'animeflux://episode-board',
     {
       title: 'Episode Board',
       description: 'The scenes of every episode with their stage progress (script, voice, blocking, sound, video, cut), unplaced scenes and loose shots, for the series this connection works in',

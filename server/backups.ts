@@ -9,7 +9,7 @@ import { createLogger } from './logger';
  * Studio and the MCP server both have the database open in WAL mode).
  *
  * Files live in `<db folder>/backups/`:
- *   anime-bones_<YYYYMMDD-HHMMSS>_<manual|auto>_<reason>.sqlite
+ *   animeflux_<YYYYMMDD-HHMMSS>_<manual|auto>_<reason>.sqlite
  * Manual backups are never pruned; the newest MAX_AUTO_BACKUPS automatic ones are kept.
  */
 
@@ -41,7 +41,7 @@ function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'backup';
 }
 
-const FILE_RE = /^anime-bones_(\d{8}-\d{6})(?:-\d+)?_(manual|auto)_(.+)\.sqlite$/;
+const FILE_RE = /^(?:animeflux|anime-bones)_(\d{8}-\d{6})(?:-\d+)?_(manual|auto)_(.+)\.sqlite$/;
 
 export function listBackups(dbPath: string): BackupInfo[] {
   const dir = backupDir(dbPath);
@@ -67,10 +67,10 @@ export function listBackups(dbPath: string): BackupInfo[] {
 export function createBackup(db: DatabaseSync, dbPath: string, reason: string, kind: 'manual' | 'auto'): BackupInfo {
   const dir = backupDir(dbPath);
   fs.mkdirSync(dir, { recursive: true });
-  let file = `anime-bones_${stamp()}_${kind}_${slug(reason)}.sqlite`;
+  let file = `animeflux_${stamp()}_${kind}_${slug(reason)}.sqlite`;
   let n = 1;
   while (fs.existsSync(path.join(dir, file))) {
-    file = `anime-bones_${stamp()}-${n++}_${kind}_${slug(reason)}.sqlite`;
+    file = `animeflux_${stamp()}-${n++}_${kind}_${slug(reason)}.sqlite`;
   }
   const full = path.join(dir, file);
   const done = log.time('backup.made', { file, kind, reason: slug(reason) });

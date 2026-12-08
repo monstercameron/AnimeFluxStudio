@@ -2,15 +2,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { AnimeBonesDB } from '../../server/db';
+import { AnimeFluxDB } from '../../server/db';
 import { backupDir, createBackup, listBackups, resolveBackupPath } from '../../server/backups';
 import { errorResult, jsonResult, McpToolModule, shotIdSchema, withIdsForShot } from '../registry';
 
 /** Opens a backup through a temporary copy so the backup file itself is never modified. */
-function withBackupDb<T>(backupPath: string, fn: (db: AnimeBonesDB) => T): T {
-  const tmp = path.join(os.tmpdir(), `anime-bones-restore-${process.pid}-${Date.now()}.sqlite`);
+function withBackupDb<T>(backupPath: string, fn: (db: AnimeFluxDB) => T): T {
+  const tmp = path.join(os.tmpdir(), `animeflux-restore-${process.pid}-${Date.now()}.sqlite`);
   fs.copyFileSync(backupPath, tmp);
-  const db = new AnimeBonesDB(tmp);
+  const db = new AnimeFluxDB(tmp);
   try {
     return fn(db);
   } finally {

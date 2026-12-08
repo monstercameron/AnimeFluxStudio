@@ -78,7 +78,7 @@ import {
   saveConceptImageBuffer,
   saveSheetImageBuffer,
 } from './characterCreator';
-import { AnimeBonesDB, ConceptViewSlot } from './db';
+import { AnimeFluxDB, ConceptViewSlot } from './db';
 import { encodeScreeningFramesToMp4, getExportsDir } from './videoExporter';
 import { listBackgroundPlates, saveBackgroundPlates } from './backgroundPlates';
 import { generateAnimeVideo, getLocalH3Status, resolveShotReferenceImages, syncVideoRender, VideoBackendId } from './videoGenerator';
@@ -120,7 +120,7 @@ import {
 import type { BoneName, CameraPresetId, PropId, ShotState } from '../src/core/types';
 
 export interface TrpcContext {
-  db: AnimeBonesDB;
+  db: AnimeFluxDB;
 }
 
 // isDev off: error replies carry the message only, never a stack trace with this computer's folder names
@@ -254,7 +254,7 @@ function voiceRecord(input: z.infer<typeof assignVoiceSchema>) {
 }
 
 /** Gives a freshly designed or cloned ElevenLabs voice to a cast member with the default settings. */
-function assignNewVoice(db: AnimeBonesDB, characterId: string, voiceId: string, voiceName: string) {
+function assignNewVoice(db: AnimeFluxDB, characterId: string, voiceId: string, voiceName: string) {
   db.upsertCharacterVoice(voiceRecord(assignVoiceSchema.parse({ characterId, provider: 'elevenlabs', voiceId, voiceName })));
 }
 

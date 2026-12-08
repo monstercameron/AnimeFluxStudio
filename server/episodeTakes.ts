@@ -1,4 +1,4 @@
-import type {AnimeBonesDB} from './db';
+import type {AnimeFluxDB} from './db';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -11,7 +11,7 @@ import {audioInput,inspectAudio,probeMedia,sourcePath} from './sequenceMedia';
 import {runFfmpeg} from './videoExporter';
 import {newCue,automationDb,samples,sampleRate,type AudioCue} from '../src/core/sequenceAudio';
 
-function takeRecord(db:AnimeBonesDB,id:string) {
+function takeRecord(db:AnimeFluxDB,id:string) {
   const row=db.getAudioTrack(id);
   if(!row || !db.raw.prepare('SELECT 1 FROM shots WHERE id=? AND series_id=?').get(row.shotId,currentSeriesId(db.raw)))throw Error('Unknown audio take in this series.');
   return row;
@@ -22,7 +22,7 @@ export const recordingInput=z.object({
   selection:z.enum(['if_missing','alternate','current']).default('if_missing'),
 });
 export const selectRecordingInput=z.object({lineId:z.string().min(1),trackId:z.string().min(1),expectedCurrent:z.string().nullable()});
-export async function importVoiceRecording(db:AnimeBonesDB,input:z.infer<typeof recordingInput>){
+export async function importVoiceRecording(db:AnimeFluxDB,input:z.infer<typeof recordingInput>){
   const line=getRecordingLine(db.raw,input.lineId);
   const file=await sourcePath(input.path,'audio');
   const metadata=await probeMedia(file,'audio'),id=randomUUID(),name='recorded-'+id+'.wav',filePath=path.join(getAudioAssetDir(),name);
@@ -35,18 +35,18 @@ export async function importVoiceRecording(db:AnimeBonesDB,input:z.infer<typeof 
     await fs.rm(filePath,{force:true});throw error;
   }
 }
-export function takesForLine(db:AnimeBonesDB,lineId:string){
+export function takesForLine(db:AnimeFluxDB,lineId:string){
   const line=getRecordingLine(db.raw,lineId);
   return availableTakes(db,{scriptLineId:lineId,shotTrackId:line.audioTrackId ?? undefined});
 }
-export async function cueFromTake(db:AnimeBonesDB,id:string,at?:number,readDuration=(p:string)=>inspectAudio(p).then(m=>m.duration)){
+export async function cueFromTake(db:AnimeFluxDB,id:string,at?:number,readDuration=(p:string)=>inspectAudio(p).then(m=>m.duration)){
   const t=takeRecord(db,id),file=t.audioUrl.replace(/^\//,'');
   return newCue(file,await readDuration(file),t.kind,at ?? t.startTime,t.label,{
     gainDb:t.volume>0?Math.max(-60,Math.min(12,20*Math.log10(t.volume))):0,mute:t.volume===0,characterId:t.characterId ?? undefined,
     scriptLineId:t.scriptLineId ?? undefined,shotTrackId:t.id,text:t.kind==='dialogue'?t.textOrPrompt:undefined,
   });
 }
-export function availableTakes(db:AnimeBonesDB,cue:Pick<AudioCue,'shotTrackId'|'scriptLineId'|'characterId'|'text'>){
+export function availableTakes(db:AnimeFluxDB,cue:Pick<AudioCue,'shotTrackId'|'scriptLineId'|'characterId'|'text'>){
   const series=currentSeriesId(db.raw);
   const id=cue.shotTrackId,original=id?db.raw.prepare('SELECT t.shot_id FROM audio_tracks t JOIN shots s ON s.id=t.shot_id WHERE s.series_id=? AND t.id=?').get(series,id):undefined;
   if(!cue.scriptLineId && (!cue.characterId || !cue.text?.trim()))return [];

@@ -1,6 +1,6 @@
-# Anime Bones Studio
+# AnimeFlux Studio
 
-Anime Bones Studio is a local studio for making anime episodes with AI video models. You pose 3D dummy rigs and block shots, set the camera cuts, cast voices and record dialogue, generate character sheets and backgrounds, and the studio compiles each shot into a Seedance prompt with its reference pictures and a guide video. Finished takes go into a built-in editor where the episode is cut, scored, mixed and mastered.
+AnimeFlux Studio is a local studio for making anime episodes with AI video models. You pose 3D dummy rigs and block shots, set the camera cuts, cast voices and record dialogue, generate character sheets and backgrounds, and the studio compiles each shot into a Seedance prompt with its reference pictures and a guide video. Finished takes go into a built-in editor where the episode is cut, scored, mixed and mastered.
 
 It is for people who want to plan an episode shot by shot before they pay for generation, and for developers who want an AI agent to direct an episode through the same database the page uses.
 
@@ -13,6 +13,8 @@ It is for people who want to plan an episode shot by shot before they pay for ge
 The pictures show the demo shot the studio starts with.
 
 ## Try the demo
+
+**Open it here: [monstercameron.github.io/AnimeFluxStudio](https://monstercameron.github.io/AnimeFluxStudio/)**
 
 The [`docs/`](docs/) folder holds a demo you can open in a browser with nothing installed: the studio itself, showing a real production (a four-scene short, "The Gate of Two Rains") a few steps from finished. Every page is filled in: the story outline and world bible, the cast and their voices, the script, the blocked shots on the 3D stage, the sound, the shot list with its costs, the finished cut in the editor, the queue and the gallery.
 
@@ -117,7 +119,7 @@ Generating images, voices and video with ElevenLabs, OpenAI or fal.ai costs mone
 
 ## Quick start
 
-1. Clone the repository and open a terminal in its folder.
+1. Clone the repository (`git clone https://github.com/monstercameron/AnimeFluxStudio.git`) and open a terminal in its folder.
 2. Install the dependencies:
 
    ```bash
@@ -130,7 +132,7 @@ Generating images, voices and video with ElevenLabs, OpenAI or fal.ai costs mone
    npm run dev
    ```
 
-4. Open the address that Vite prints in the terminal. It is `http://localhost:5173` unless that port is in use. The first start creates `anime-bones.sqlite` in the repository root, with a demo scene you can try features on.
+4. Open the address that Vite prints in the terminal. It is `http://localhost:5173` unless that port is in use. The first start creates `animeflux.sqlite` in the repository root, with a demo scene you can try features on.
 
 Every page has its own address (`/cast`, `/scenes/<id>`, `/editor?cut=<id>`), so reload, the back button and copied links work.
 
@@ -142,7 +144,7 @@ Keys are optional, and the studio runs without them. There are three ways to giv
 
 1. An environment variable: `ELEVENLABS_API_KEY`, `OPENAI_API_KEY` or `FAL_KEY`. Set it in the terminal, in the system environment, or in a `.env` file in the repository root (copy `.env.example`; `.env` is in `.gitignore`).
 2. A key typed into the Settings page. Before it is kept, the service is asked to accept it. ElevenLabs and OpenAI are asked with a read-only call that lists voices or models. fal.ai is asked the first time a video is made, because asking costs a render.
-3. A keys file. In Settings you give the path to a text file and the name of the key in it, such as `OPENAI_API_KEY`. The studio reads only that one line when it needs the key. The default location is `~/.anime-bones/keys.env`, or the file named in `ANIME_BONES_KEYS_FILE`. Keeping keys in a file outside the repository means a project folder can be shared or published without them.
+3. A keys file. In Settings you give the path to a text file and the name of the key in it, such as `OPENAI_API_KEY`. The studio reads only that one line when it needs the key. The default location is `~/.animeflux/keys.env`, or the file named in `ANIMEFLUX_KEYS_FILE`. Keeping keys in a file outside the repository means a project folder can be shared or published without them.
 
 What the code does with keys:
 
@@ -165,9 +167,9 @@ It speaks MCP over stdin and stdout. It is meant to be started by your AI client
 ```json
 {
   "mcpServers": {
-    "anime-bones-studio": {
+    "animeflux-studio": {
       "command": "npx",
-      "args": ["tsx", "/path/to/anime-bones-studio/mcp/server.ts"]
+      "args": ["tsx", "/path/to/AnimeFluxStudio/mcp/server.ts"]
     }
   }
 }
@@ -188,7 +190,7 @@ Keep `npm run dev` running while an agent works. Changes the agent makes appear 
 | `npm run test:episode` | Drives the MCP server through a sample episode in a temporary database, with real FFmpeg. |
 | `npm run check` | Runs `typecheck` and then `test`. |
 | `npm run demo:build` | Builds the static demo into `docs/` from the project on this computer: a snapshot of its data, its media made small, and the page. Needs FFmpeg. Sends and generates nothing. |
-| `npm run demo:preview` | Serves `docs/` the way GitHub Pages does, at `http://localhost:4173/anime-bones-studio/`. |
+| `npm run demo:preview` | Serves `docs/` the way GitHub Pages does, at `http://localhost:4173/AnimeFluxStudio/`. |
 
 ## Configuration
 
@@ -196,21 +198,21 @@ The studio reads these environment variables. None is required.
 
 | Variable | Read by | What it does |
 | --- | --- | --- |
-| `ANIME_BONES_DB_PATH` | server, MCP server | Path of the SQLite database. Default: `anime-bones.sqlite` in the repository root. |
-| `ANIME_BONES_SETTINGS_PATH` | server, MCP server | Path of the settings file. Default: `studio-settings.json` beside the database. |
-| `ANIME_BONES_SERIES` | MCP server | The series this MCP connection starts in. Default: the series open in the studio. |
-| `ANIME_BONES_LOG_LEVEL` | logger | Level of the logs kept: `debug`, `info`, `warn` or `error`. Default: `info`. |
+| `ANIMEFLUX_DB_PATH` | server, MCP server | Path of the SQLite database. Default: `animeflux.sqlite` in the repository root. |
+| `ANIMEFLUX_SETTINGS_PATH` | server, MCP server | Path of the settings file. Default: `studio-settings.json` beside the database. |
+| `ANIMEFLUX_SERIES` | MCP server | The series this MCP connection starts in. Default: the series open in the studio. |
+| `ANIMEFLUX_LOG_LEVEL` | logger | Level of the logs kept: `debug`, `info`, `warn` or `error`. Default: `info`. |
 | `ELEVENLABS_API_KEY` | key lookup | ElevenLabs key. Used ahead of a typed key or a keys file. |
 | `OPENAI_API_KEY` | key lookup | OpenAI key. Used ahead of a typed key or a keys file. |
 | `FAL_KEY` | key lookup | fal.ai key. Used ahead of a typed key or a keys file. |
 | `OPENAI_BASE_URL` | OpenAI requests | Address for OpenAI requests. An address saved in Settings is used first. Default: `https://api.openai.com/v1`. |
 | `LOCAL_TTS_URL` | voices | Address of a local OpenAI-compatible speech server. Default: `http://127.0.0.1:8880/v1`. |
 | `H3_COMFY_URL` | video | ComfyUI address used for MiniMax H3 when `sd-cli` is not ready. Default: `http://127.0.0.1:8188`. |
-| `ANIME_BONES_KEYS_FILE` | key lookup | Default path of the keys file. Default: `~/.anime-bones/keys.env`. |
-| `ANIME_BONES_ELEVENLABS_KEY_VARIABLE`, `ANIME_BONES_OPENAI_KEY_VARIABLE`, `ANIME_BONES_FAL_KEY_VARIABLE` | key lookup | The name of each service's line in the keys file, if your file uses other names. Defaults: the three key names above. |
-| `ANIME_BONES_EXTRA_MEDIA_ROOTS` | file checks | Extra folders (separated by `;` on Windows, `:` elsewhere) whose files a caller may name as reference pictures, guides or voice samples. Default: only `assets/` and `exports/`. |
-| `ANIME_BONES_DRAMA3_ROOT` | Drama 3 voices | Folder of the Drama 3 install. Default: `local-drama3/` in the repository root. |
-| `ANIME_BONES_DRAMA3_DISK_EXPERTS` | Drama 3 voices | Set to `1` to keep the Drama 3 experts on disk, for a graphics card with less memory. |
+| `ANIMEFLUX_KEYS_FILE` | key lookup | Default path of the keys file. Default: `~/.animeflux/keys.env`. |
+| `ANIMEFLUX_ELEVENLABS_KEY_VARIABLE`, `ANIMEFLUX_OPENAI_KEY_VARIABLE`, `ANIMEFLUX_FAL_KEY_VARIABLE` | key lookup | The name of each service's line in the keys file, if your file uses other names. Defaults: the three key names above. |
+| `ANIMEFLUX_EXTRA_MEDIA_ROOTS` | file checks | Extra folders (separated by `;` on Windows, `:` elsewhere) whose files a caller may name as reference pictures, guides or voice samples. Default: only `assets/` and `exports/`. |
+| `ANIMEFLUX_DRAMA3_ROOT` | Drama 3 voices | Folder of the Drama 3 install. Default: `local-drama3/` in the repository root. |
+| `ANIMEFLUX_DRAMA3_DISK_EXPERTS` | Drama 3 voices | Set to `1` to keep the Drama 3 experts on disk, for a graphics card with less memory. |
 | `STABLE_AUDIO_PYTHON` | Stable Audio 3 | Python executable for the Stable Audio worker. Default: the virtual environment in `local-stable-audio/.venv`. |
 | `STABLE_AUDIO_HUB_DIR` | Stable Audio 3 | Folder of the Stable Audio 3 model files. Default: `local-stable-audio/models/hub`. |
 | `STABLE_AUDIO_PORT` | Stable Audio 3 | Port of the local worker. Default: `7864`. |
@@ -251,7 +253,7 @@ exports/             Screening and episode renders (created at run time)
 backups/             Database snapshots (created at run time)
 logs/                Daily JSON-lines logs and config.json (created at run time)
 dist/                Output of npm run build
-anime-bones.sqlite   The database, with its -wal and -shm files (created at first run)
+animeflux.sqlite   The database, with its -wal and -shm files (created at first run)
 studio-settings.json Defaults and key settings (created when settings are saved)
 ```
 
@@ -270,7 +272,7 @@ studio-settings.json Defaults and key settings (created when settings are saved)
 
 ## Status and limits
 
-Anime Bones Studio is version 0.1.0. It has been built and tested on Windows. Expect rough edges.
+AnimeFlux Studio is version 0.1.0. It has been built and tested on Windows. Expect rough edges.
 
 - Video: fal.ai (the four Seedance tiers) and MiniMax H3 on this computer are the only video providers.
 - Images: OpenAI gpt-image is the only image provider. Without a key, pictures are made in the ChatGPT app and pasted back.
@@ -284,4 +286,4 @@ Anime Bones Studio is version 0.1.0. It has been built and tested on Windows. Ex
 
 ## Licence
 
-Anime Bones Studio is released under the MIT licence. See [`LICENSE`](LICENSE).
+AnimeFlux Studio is released under the MIT licence. See [`LICENSE`](LICENSE).

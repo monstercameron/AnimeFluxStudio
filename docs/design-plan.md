@@ -1,6 +1,6 @@
 > This is the original design plan, kept for history. `docs/ARCHITECTURE.md` describes what was actually built.
 
-# Anime Bones — Architecture & Implementation Plan
+# AnimeFlux — Architecture & Implementation Plan
 
 > **Vision:** A programmatic 3D anime pre-vis, rigging, and layout studio built on **Three.js** + **MCP** where deterministic 3D blocking, anime cinematography, and timing drive multimodal video models (**Seedance 2 / 2.5 via fal.ai** or uncensored/local alternatives) paired with high-detail character & environment reference sheets.
 

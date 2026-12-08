@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
-import type { AnimeBonesDB } from './db';
+import type { AnimeFluxDB } from './db';
 import { createLogger } from './logger';
 import { currentSeriesId, DEMO_SERIES_ID, inList, scopeOf } from './series';
 import { deleteAudioTrack, generateVoiceLine, updateAudioTrack, voiceJobLabel, voiceServiceFor } from './audioEngine';
@@ -403,7 +403,7 @@ function selectRecording(db: DatabaseSync, line: ScriptLine, trackId: string, sh
   db.prepare('UPDATE script_lines SET voiced_text=?,shot_id=?,updated_at=? WHERE id=?').run(words,shotId,Date.now(),line.id);
 }
 
-export function chooseLineRecording(db: AnimeBonesDB, lineId: string, trackId: string, expectedCurrent: string | null) {
+export function chooseLineRecording(db: AnimeFluxDB, lineId: string, trackId: string, expectedCurrent: string | null) {
   const raw=db.raw;
   return atomically(raw,()=>{
     const line=getRecordingLine(raw,lineId),take=db.getAudioTrack(trackId);
@@ -421,7 +421,7 @@ export function chooseLineRecording(db: AnimeBonesDB, lineId: string, trackId: s
   });
 }
 
-export function attachRecordedTake(db: AnimeBonesDB, line: ScriptLine, media: {
+export function attachRecordedTake(db: AnimeFluxDB, line: ScriptLine, media: {
   id: string; label: string; filePath: string; audioUrl: string; durationSec: number;
   provider?: string; voiceId?: string;
 }, selection: 'if_missing' | 'alternate' | 'current') {
@@ -775,7 +775,7 @@ export function getScene(db: DatabaseSync, sceneId: string): SceneDetail {
 
 /** A new scene, with one blank shot ready for blocking. Placed last in its episode unless `position`. */
 export function createScene(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   input: { episodeId?: string | null; title: string; summary?: string; location?: string; position?: number }
 ): SceneDetail {
   const raw = db.raw;
@@ -858,7 +858,7 @@ export function deleteScene(db: DatabaseSync, sceneId: string): { sceneId: strin
 // ---------------------------------------------------------------- shots
 
 /** A new blank shot at the end of the scene (or at `position`). */
-export function addShotToScene(db: AnimeBonesDB, sceneId: string, input: { title?: string; duration?: number; position?: number }): SceneShot {
+export function addShotToScene(db: AnimeFluxDB, sceneId: string, input: { title?: string; duration?: number; position?: number }): SceneShot {
   const raw = db.raw;
   const scene = sceneRow(raw, sceneId);
   checkPosition(input.position);
@@ -914,7 +914,7 @@ export function attachShot(db: DatabaseSync, shotId: string, sceneId: string | n
 }
 
 /** Sets a shot's length to end `padding` seconds after its last voiced line. Recorded in the shot's undo history. */
-export function fitShotToDialogue(db: AnimeBonesDB, shotId: string, padding = 0.5): { shotId: string; duration: number; previous: number } {
+export function fitShotToDialogue(db: AnimeFluxDB, shotId: string, padding = 0.5): { shotId: string; duration: number; previous: number } {
   if (!Number.isFinite(padding) || padding < 0 || padding > 10) throw new SceneError('BAD_REQUEST', 'Padding is between 0 and 10 seconds.');
   const raw = db.raw;
   const seriesId = currentSeriesId(raw);
@@ -1002,7 +1002,7 @@ function wavSeconds(file: string): number | null {
  * The old take is removed once the new one exists, so a failed redo never loses the voice it had.
  */
 export async function voiceLines(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   sceneId: string,
   opts: { lineIds?: string[]; redo?: boolean; gap?: number }
 ): Promise<{
@@ -1146,7 +1146,7 @@ export async function voiceLines(
  * A shot that belongs to no scene still gets the take, with no script line.
  */
 export async function addLineAtTime(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   input: { shotId: string; characterId: string; text: string; direction?: string; at: number }
 ): Promise<{ lineId: string | null; trackId: string; startTime: number; durationSec: number }> {
   const raw = db.raw;

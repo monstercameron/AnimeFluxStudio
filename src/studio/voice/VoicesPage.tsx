@@ -1069,7 +1069,7 @@ const Drama3CustomVoice: React.FC<{
     <div className="voice-form">
       {!ready && (
         <p className="voice-banner">
-          Local Fish Audio Drama 3 was not found on this machine. Install the Drama 3 CUDA engine and set ANIME_BONES_DRAMA3_ROOT to its folder.
+          Local Fish Audio Drama 3 was not found on this machine. Install the Drama 3 CUDA engine and set ANIMEFLUX_DRAMA3_ROOT to its folder.
         </p>
       )}
 

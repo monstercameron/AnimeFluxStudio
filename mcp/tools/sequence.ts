@@ -10,7 +10,7 @@ import {currentSeriesId,runInSeries} from '../../server/series';
 import type {McpToolModule} from '../registry';
 import {adjustmentFields} from '../../src/core/outputControls';
 import {busRoles,busSchema,cueSchema,cueProblem,newCue,trimCue,fadeCurve,crossfadeCues,stemRoles,type AudioCue} from '../../src/core/sequenceAudio';
-import type {AnimeBonesDB} from '../../server/db';
+import type {AnimeFluxDB} from '../../server/db';
 import {startSequenceJob,getSequenceJob,listSequenceJobs,cancelSequenceJob,exportSettings} from '../../server/sequenceJobs';
 import {loudnessTarget,loudnessWindow,measureDelivery,measureEpisodeWindow} from '../../server/episodeLoudness';
 import {balanceInput,dialogueBalance} from '../../server/dialogueBalance';
@@ -128,7 +128,7 @@ function snapshot(seriesId:string,revision:number,seq:Sequence) {
   const markers=seq.markers.map(m=>({...m,frame:markerFrame(m,seq.fps),inRange:markerFrame(m,seq.fps)<totalFrames})).sort((a,b)=>a.frame-b.frame);
   return {seriesId,revision,...seq,clips,markers,totalFrames,durationSeconds:totalFrames/seq.fps};
 }
-async function edit(seq:Sequence,operations:z.infer<typeof op>[],db:AnimeBonesDB) {
+async function edit(seq:Sequence,operations:z.infer<typeof op>[],db:AnimeFluxDB) {
   const aliases=new Map<string,string>();
   const durations=new Map<string,number>();
   async function durationOf(path:string,kind:'audio'|'video'){

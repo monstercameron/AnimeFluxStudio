@@ -58,7 +58,7 @@ Keys are optional until you use a service that needs one. There are three ways t
 
 In PowerShell, use `$env:FAL_KEY = "your-key"`. In Git Bash, use `export FAL_KEY=your-key`. You can also copy `.env.example` to `.env` in the repository root and set the variable there: the studio and the MCP server load that file when they start, and `.env` is in `.gitignore`.
 
-**3. Point the studio at a keys file.** The file is plain text with a line such as `FAL_KEY=your-key`. Open Settings, enter the path in "Where the file is" and the name of the key in "Name of the key in the file", then choose "Use this file". "Stop using a keys file" removes the link. The name can be `ELEVENLABS_API_KEY`, `OPENAI_API_KEY` or `FAL_KEY`. A leading `export` and surrounding quotes are allowed. The path offered by default is `~/.anime-bones/keys.env`; set `ANIME_BONES_KEYS_FILE` to change it. Keep the file outside the repository.
+**3. Point the studio at a keys file.** The file is plain text with a line such as `FAL_KEY=your-key`. Open Settings, enter the path in "Where the file is" and the name of the key in "Name of the key in the file", then choose "Use this file". "Stop using a keys file" removes the link. The name can be `ELEVENLABS_API_KEY`, `OPENAI_API_KEY` or `FAL_KEY`. A leading `export` and surrounding quotes are allowed. The path offered by default is `~/.animeflux/keys.env`; set `ANIMEFLUX_KEYS_FILE` to change it. Keep the file outside the repository.
 
 When more than one source has a key, the studio uses them in this order: the environment variable, then the key typed into Settings, then the keys file. Settings shows which source is in use.
 
@@ -69,7 +69,7 @@ What the studio does with keys, as the code in `server/settings.ts` implements i
 - The Settings page shows the last four characters of the key in use, never the whole key.
 - A keys file is read only for the one line you name. Nothing else from that file is kept or shown.
 - A key is used only for requests to the service it belongs to.
-- Reference pictures, guide videos and voice samples that a caller names must be inside `assets/` or `exports/`. Copy a file there first (the Gallery shows both folders), or list another folder in `ANIME_BONES_EXTRA_MEDIA_ROOTS`.
+- Reference pictures, guide videos and voice samples that a caller names must be inside `assets/` or `exports/`. Copy a file there first (the Gallery shows both folders), or list another folder in `ANIMEFLUX_EXTRA_MEDIA_ROOTS`.
 
 ## Your first project
 
@@ -88,14 +88,14 @@ This walk-through uses only the controls the studio shows. Each step names the c
 
 | Path | What it holds |
 | --- | --- |
-| `anime-bones.sqlite` (with `-wal` and `-shm` files) | The database: shots, characters, scenes, cuts and the undo history. |
+| `animeflux.sqlite` (with `-wal` and `-shm` files) | The database: shots, characters, scenes, cuts and the undo history. |
 | `studio-settings.json` | Typed keys and the studio defaults. Beside the database. |
 | `backups/` | Database snapshots, made automatically and before destructive changes. Beside the database. |
 | `logs/` | One JSON line per event, one file per day, and `config.json` for the log level. Beside the database. |
 | `assets/` | Character sheets, voice takes, backgrounds and edit media. See `assets/README.md`. |
 | `exports/` | Guide videos, generated takes and rendered cuts. |
 
-By default the database is `anime-bones.sqlite` in the project folder. To use another database, set `ANIME_BONES_DB_PATH` to its path before you start the studio. The settings file, logs and backups then move to the folder that holds that file. `assets/` and `exports/` are created in the folder you started the studio from.
+By default the database is `animeflux.sqlite` in the project folder. To use another database, set `ANIMEFLUX_DB_PATH` to its path before you start the studio. The settings file, logs and backups then move to the folder that holds that file. `assets/` and `exports/` are created in the folder you started the studio from.
 
 ## Optional local engines
 
@@ -103,7 +103,7 @@ These engines run on your computer. Each one is optional, and the studio runs wi
 
 - **MiniMax H3 (`local-h3/`).** A local video model. The studio runs `local-h3/bin/sd-cli` (or `sd-cli.exe` on Windows) with the models in `local-h3/models/`. When that runtime is not ready, the same model can run on a ComfyUI server at `H3_COMFY_URL`, which defaults to `http://127.0.0.1:8188`. Model files are large and are not committed.
 - **Stable Audio 3 (`local-stable-audio/`).** A local sound generator. The studio starts a Python worker (`sa3_worker.py`) that listens on port 7864 by default. Set `STABLE_AUDIO_PYTHON` to the Python program that runs it.
-- **Fish Audio Drama 3.** A local voice engine that needs Windows and an NVIDIA GPU with CUDA. Set `ANIME_BONES_DRAMA3_ROOT` to the install folder if it is not in the default place.
+- **Fish Audio Drama 3.** A local voice engine that needs Windows and an NVIDIA GPU with CUDA. Set `ANIMEFLUX_DRAMA3_ROOT` to the install folder if it is not in the default place.
 - **Local speech server.** Any server that speaks the OpenAI speech API. The studio expects it at `LOCAL_TTS_URL`, which defaults to `http://127.0.0.1:8880/v1`.
 
 The full list of variables is in `.env.example`.

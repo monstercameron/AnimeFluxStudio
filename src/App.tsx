@@ -104,11 +104,11 @@ interface RemoteChange {
   shown: boolean;
 }
 
-const SHEET_DETAIL_KEY = 'anime-bones:timesheet-detail';
-const CAPTIONS_KEY = 'anime-bones:captions';
-const PLATES_KEY = 'anime-bones:camera-backgrounds';
-const MUTED_KEY = 'anime-bones:screening-muted';
-const EPISODE_KEY = 'anime-bones:screening-episode';
+const SHEET_DETAIL_KEY = 'animeflux:timesheet-detail';
+const CAPTIONS_KEY = 'animeflux:captions';
+const PLATES_KEY = 'animeflux:camera-backgrounds';
+const MUTED_KEY = 'animeflux:screening-muted';
+const EPISODE_KEY = 'animeflux:screening-episode';
 /** How long before the end of a shot the next shot of the episode starts loading. */
 const EPISODE_PREFETCH_S = 2;
 
@@ -257,7 +257,7 @@ export const App: React.FC<AppProps> = ({ seriesMenu }) => {
     stageRef.current?.toggleAttribute('inert', !onStage);
   }, [onStage]);
   useEffect(() => {
-    document.title = `${title} · Anime Bones`;
+    document.title = `${title} · AnimeFlux`;
   }, [title]);
 
   // ------------------------------------------------------------------ data sync

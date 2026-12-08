@@ -5,14 +5,14 @@ import { IS_DEMO } from './demoBase';
  * Structured logs from the browser. Entries are scrubbed here (see logShape), batched, and sent
  * to the studio server, which writes them to the same log files as the server and MCP process
  * with source "client". Debug entries stay in the browser unless debug logging is switched on
- * for this window (localStorage 'anime-bones:log-debug' = '1').
+ * for this window (localStorage 'animeflux:log-debug' = '1').
  *
  *   const log = createClientLogger('gallery');
  *   log.info('note.saved', { path, rating });
  *   log.error('scan.failed', err);
  */
 
-const SERIES_KEY = 'anime-bones:series:v2';
+const SERIES_KEY = 'animeflux:series:v2';
 const FLUSH_MS = 2000;
 const MAX_BATCH = 50;
 const MAX_QUEUE = 500;
@@ -29,7 +29,7 @@ const stored = (key: string) => {
   }
 };
 
-const debugOn = () => stored('anime-bones:log-debug') === '1';
+const debugOn = () => stored('animeflux:log-debug') === '1';
 
 function schedule() {
   if (timer) return;

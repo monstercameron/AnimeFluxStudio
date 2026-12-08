@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {blankSequence,captionDialogue,clipFrames,frameRateInput,exactRate,type Sequence} from '../src/core/sequence';
 import {newCue} from '../src/core/sequenceAudio';
-import type {AnimeBonesDB} from './db';
+import type {AnimeFluxDB} from './db';
 import {getBoard,getScene} from './scenes';
 import {galleryCatalog} from './galleryCatalog';
 import {mediaInfo,type MediaCache} from './sequenceMix';
@@ -17,7 +17,7 @@ export const assemblyOptions=z.object({
   captions:z.boolean().default(true),sceneMarkers:z.boolean().default(true),
 });
 export type AssemblyOptions=z.infer<typeof assemblyOptions>;
-export async function prepareEpisode(db:AnimeBonesDB,options:AssemblyOptions) {
+export async function prepareEpisode(db:AnimeFluxDB,options:AssemblyOptions) {
   const fps=exactRate(options.fps);
   const board=getBoard(db.raw),episode=board.episodes.find(e=>e.id===options.episodeId);
   if(!episode)throw Error('No Writers’ Room episode with this ID exists in the current series.');
@@ -71,7 +71,7 @@ export async function prepareEpisode(db:AnimeBonesDB,options:AssemblyOptions) {
     omitted,soundNotes,audioCues:result.audioCues.length,captions:result.layers.length,
     ready:placements.length>0 && (options.missingPicture==='report_and_skip' || !omitted.length)}};
 }
-export async function assembleEpisode(db:AnimeBonesDB,options:AssemblyOptions){
+export async function assembleEpisode(db:AnimeFluxDB,options:AssemblyOptions){
   const {sequence,report}=await prepareEpisode(db,options);
   if(!report.ready)throw Error('Episode is missing finished picture. Read plan_episode_assembly for the shot IDs, or choose report_and_skip for a partial rough cut.');
   return {...insertEpisodeCut(db.raw,sequence,options.episodeId),...report};

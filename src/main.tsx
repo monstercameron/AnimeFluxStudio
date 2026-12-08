@@ -1,3 +1,4 @@
+import './core/legacyStorage';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles.css';
@@ -27,7 +28,7 @@ class ErrorBoundary extends React.Component<
     if (this.state.error) {
       return (
         <div style={{ padding: 24, color: '#fca5a5', background: '#0b0e14', fontFamily: 'monospace' }}>
-          <h2>Anime Bones Runtime Error</h2>
+          <h2>AnimeFlux Runtime Error</h2>
           <pre style={{ whiteSpace: 'pre-wrap' }}>
             {this.state.error.message}
             {'\n\n'}

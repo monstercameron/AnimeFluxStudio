@@ -87,7 +87,7 @@ export const ENVIRONMENT_PRESETS: EnvironmentPreset[] = [
     id: 'moonlit_courtyard',
     name: 'Moonlit Courtyard',
     environmentName: 'Moonlit Stone Courtyard',
-    description: 'Cool moonlight, crimson rim light, six stone pillars. The original Anime Bones stage.',
+    description: 'Cool moonlight, crimson rim light, six stone pillars. The original AnimeFlux stage.',
     settings: MOONLIT_SETTINGS,
     stageProps: COURTYARD_PILLARS,
   },

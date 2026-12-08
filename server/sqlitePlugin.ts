@@ -6,7 +6,7 @@ import { createHTTPHandler } from '@trpc/server/adapters/standalone';
 import { getAudioAssetDir } from './audioEngine';
 import { getCharactersAssetDir } from './characterCreator';
 import { getExportsDir } from './videoExporter';
-import { AnimeBonesDB } from './db';
+import { AnimeFluxDB } from './db';
 import { appRouter } from './trpcRouter';
 import { runInSeries } from './series';
 import { serveGalleryFile, serveGalleryThumb } from './gallery';
@@ -38,11 +38,11 @@ export function isTrustedHost(header: string | undefined, allowed: true | string
   return (allowed ?? []).some((name) => (name.startsWith('.') ? host === name.slice(1) || host.endsWith(name) : host === name));
 }
 
-export function animeBonesSqlitePlugin(): Plugin {
+export function animeFluxSqlitePlugin(): Plugin {
   return {
-    name: 'anime-bones-trpc-sqlite',
+    name: 'animeflux-trpc-sqlite',
     configureServer(server) {
-      const db = new AnimeBonesDB(process.env.ANIME_BONES_DB_PATH || undefined);
+      const db = new AnimeFluxDB(process.env.ANIMEFLUX_DB_PATH || undefined);
       initLogs({ dbPath: db.dbPath, source: 'server' });
       createLogger('server').info('started', { db: db.dbPath, logs: logsDir(), level: activeLogLevel() });
       // These routes are added before Vite's own host check, so they do it themselves: a web page whose

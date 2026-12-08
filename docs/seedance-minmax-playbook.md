@@ -1,4 +1,4 @@
-# Seedance 2.0 / 2.5 — Min/Max Production Playbook (Anime Bones)
+# Seedance 2.0 / 2.5 — Min/Max Production Playbook (AnimeFlux)
 
 ---
 

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="color-scheme" content="dark" />
-    <title>Anime Bones</title>
+    <title>AnimeFlux</title>
     <script>
       // A page of the studio was asked for by its address. Find the folder the site lives in (the part
       // before the page's name), remember the page, and open the front page, which goes to it.
@@ -15,13 +15,13 @@
         if (at < 0) at = /\.github\.io$/.test(location.hostname) && parts.length ? 1 : 0;
         var base = '/' + parts.slice(0, at).join('/') + (at ? '/' : '');
         var wanted = '/' + parts.slice(at).join('/') + location.search + location.hash;
-        try { if (wanted !== '/') sessionStorage.setItem('anime-bones:demo:deep', wanted); } catch (e) {}
+        try { if (wanted !== '/') sessionStorage.setItem('animeflux:demo:deep', wanted); } catch (e) {}
         location.replace(base);
       })();
     </script>
   </head>
   <body style="background:#151311;color:#cfc8ba;font-family:sans-serif;padding:32px">
     <p>Opening the studio…</p>
-    <noscript>The Anime Bones demo needs JavaScript.</noscript>
+    <noscript>The AnimeFlux demo needs JavaScript.</noscript>
   </body>
 </html>

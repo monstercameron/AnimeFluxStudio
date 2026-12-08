@@ -1,6 +1,7 @@
 import { useJobsDb } from './jobs';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
+import { dbFileIn } from './legacyName';
 import {
   ActorTrack,
   AnimeCadence,
@@ -200,14 +201,14 @@ function parsePortraitCrop(raw: unknown): PortraitCrop | null {
   }
 }
 
-export class AnimeBonesDB {
+export class AnimeFluxDB {
   private db: DatabaseSync;
   public readonly dbPath: string;
   /** Undo/redo history for every shot mutation (see server/history.ts). */
   public readonly history: ShotHistory;
 
   constructor(dbPath?: string) {
-    this.dbPath = dbPath ?? path.resolve(process.cwd(), 'anime-bones.sqlite');
+    this.dbPath = dbPath ?? dbFileIn(process.cwd());
     const opened = log.time('db.open', { file: path.basename(this.dbPath) });
     try {
       this.db = new DatabaseSync(this.dbPath);

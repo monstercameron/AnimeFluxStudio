@@ -191,7 +191,7 @@ export async function generateWithStableAudio3(
 ): Promise<StableAudioGenerateResult> {
   await ensureWorkerRunning();
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'anime-bones-sa3-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'animeflux-sa3-'));
   const outWav = path.join(tmpDir, 'out.wav');
 
   try {

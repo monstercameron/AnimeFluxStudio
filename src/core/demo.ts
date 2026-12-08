@@ -210,9 +210,9 @@ export async function demoBuiltAt(): Promise<string | null> {
 export function restoreDeepLink(): void {
   if (!IS_DEMO) return;
   try {
-    const wanted = sessionStorage.getItem('anime-bones:demo:deep');
+    const wanted = sessionStorage.getItem('animeflux:demo:deep');
     if (!wanted) return;
-    sessionStorage.removeItem('anime-bones:demo:deep');
+    sessionStorage.removeItem('animeflux:demo:deep');
     if (wanted.startsWith('/') && !wanted.startsWith('//')) history.replaceState(null, '', withBase(wanted));
   } catch {
     // private windows may refuse storage; the front page opens instead

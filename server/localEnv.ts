@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { adoptLegacyEnv } from './legacyName';
 
 const file = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), '.env');
 
@@ -20,3 +21,6 @@ if (fs.existsSync(file)) {
     // Nothing is logged here: the file may hold a key, and a parser message could quote it.
   }
 }
+
+// ANIME_BONES_* names (from before the rename) count as their ANIMEFLUX_* names
+adoptLegacyEnv();

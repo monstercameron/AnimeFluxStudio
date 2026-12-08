@@ -7,15 +7,15 @@ import { after, test } from 'node:test';
 // Only the pure checks and the rejection paths are tested here. Every rejection happens before anything is
 // written to assets/voices, so no file is created and no speech engine or network call is made.
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'audio-safety-test-'));
-const savedRoots = process.env.ANIME_BONES_EXTRA_MEDIA_ROOTS;
-process.env.ANIME_BONES_EXTRA_MEDIA_ROOTS = TMP;
+const savedRoots = process.env.ANIMEFLUX_EXTRA_MEDIA_ROOTS;
+process.env.ANIMEFLUX_EXTRA_MEDIA_ROOTS = TMP;
 
 const { isWavBuffer, saveCharacterVoiceAnchor } = await import('../../server/drama3Engine');
 const { loopbackUrl, studioMediaPath } = await import('../../server/safePaths');
 
 after(() => {
-  if (savedRoots === undefined) delete process.env.ANIME_BONES_EXTRA_MEDIA_ROOTS;
-  else process.env.ANIME_BONES_EXTRA_MEDIA_ROOTS = savedRoots;
+  if (savedRoots === undefined) delete process.env.ANIMEFLUX_EXTRA_MEDIA_ROOTS;
+  else process.env.ANIMEFLUX_EXTRA_MEDIA_ROOTS = savedRoots;
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 

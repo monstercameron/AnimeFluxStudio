@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
-import type { AnimeBonesDB, VideoRenderRecord } from './db';
+import type { AnimeFluxDB, VideoRenderRecord } from './db';
 import { estimateVideoCostUsd } from '../src/core/videoPricing';
 import { passesThatFit } from '../src/core/compiler';
 import { getExportsDir } from './videoExporter';
@@ -121,7 +121,7 @@ export function getEnvironmentsAssetDir(): string {
  *      first angle's background stands in for it, so the numbering the prompt uses still holds.
  */
 export function resolveShotReferenceImages(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   shotId: string,
   segment?: { start: number; end: number }
 ): ResolvedShotRef[] {
@@ -405,7 +405,7 @@ export function buildMiniMaxH3Workflow(opts: {
 }): Record<string, unknown> {
   return {
     meta: {
-      generator: 'anime-bones-studio',
+      generator: 'animeflux-studio',
       model: 'MiniMax-H3-Ref2VA-Q4_K_M',
       note: 'Base Q4 GGUF workflow (no turbo LoRA) for strict 3D-dummy V2V motion adherence',
     },
@@ -458,7 +458,7 @@ export function buildMiniMaxH3Workflow(opts: {
         images: ['6', 0],
         frame_rate: opts.fps ?? 24,
         format: 'video/h264-mp4',
-        filename_prefix: 'anime_bones_h3',
+        filename_prefix: 'animeflux_h3',
       },
     },
   };
@@ -539,7 +539,7 @@ function reasonOf(err: unknown): string {
 }
 
 async function runAnimeVideoJob(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: {
     shotId: string;
     backend: VideoBackendId;
@@ -1157,7 +1157,7 @@ async function runAnimeVideoJob(
  * downloads & caches the finished MP4 locally if ready, and updates SQLite. Safe across restarts.
  */
 export async function syncVideoRender(
-  db: AnimeBonesDB,
+  db: AnimeFluxDB,
   opts: { shotId: string; renderId: string; falKey?: string }
 ): Promise<{ render: VideoRenderRecord; jobLog: Record<string, unknown> | null; cached: boolean }> {
   const renders = db.listVideoRenders(opts.shotId);
@@ -1272,7 +1272,7 @@ function vetCallerInputs(opts: VideoJobOpts): VideoJobOpts {
   return { ...opts, guidePath, depthPath, maskPath, extraRefImagePaths, comfyUrl };
 }
 
-export async function generateAnimeVideo(db: AnimeBonesDB, opts: VideoJobOpts): Promise<VideoRenderRecord> {
+export async function generateAnimeVideo(db: AnimeFluxDB, opts: VideoJobOpts): Promise<VideoRenderRecord> {
   const vetted = vetCallerInputs(opts);
   return log.span(
     'render',
@@ -1293,7 +1293,7 @@ const MODEL_NAMES: Record<VideoBackendId, string> = {
  * Puts the render in the queue and runs it. Work that ends in this call is finished here; the local
  * graphics card and fal.ai renders go on in the background and finish their own job.
  */
-async function queuedVideoJob(db: AnimeBonesDB, opts: Parameters<typeof runAnimeVideoJob>[1]): Promise<VideoRenderRecord> {
+async function queuedVideoJob(db: AnimeFluxDB, opts: Parameters<typeof runAnimeVideoJob>[1]): Promise<VideoRenderRecord> {
   const localReady = opts.backend === 'minimax-h3-local' && getLocalH3Status().ready;
   const service: JobService = opts.backend !== 'minimax-h3-local' ? 'fal' : localReady ? 'local-gpu' : 'comfyui';
   let resolution = opts.resolution ?? (opts.backend === 'minimax-h3-local' ? (localReady ? '480p' : '720p') : '480p');

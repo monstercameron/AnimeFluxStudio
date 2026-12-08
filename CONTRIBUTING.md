@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking at Anime Bones Studio. This guide covers how to set up the project, where code goes, and what a good change contains.
+Thanks for looking at AnimeFlux Studio. This guide covers how to set up the project, where code goes, and what a good change contains.
 
 ## Set up
 

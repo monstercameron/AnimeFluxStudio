@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how Anime Bones Studio is built, for a developer who wants to change it. The product overview and setup are in the [README](../README.md). The original design plan, which predates much of this code, is in [design-plan.md](design-plan.md).
+This document describes how AnimeFlux Studio is built, for a developer who wants to change it. The product overview and setup are in the [README](../README.md). The original design plan, which predates much of this code, is in [design-plan.md](design-plan.md).
 
 ## Processes and how they talk
 
@@ -14,7 +14,7 @@ flowchart LR
   MCP["MCP stdio server (mcp/server.ts)"]
   Agent["AI agent client"]
   Worker["Export worker (server/sequenceExportWorker.ts)"]
-  DB[("anime-bones.sqlite, WAL mode")]
+  DB[("animeflux.sqlite, WAL mode")]
   Files["assets/, exports/, backups/, logs/"]
 
   Page -- "tRPC over HTTP at /trpc" --> Vite
@@ -31,9 +31,9 @@ flowchart LR
 
 **The page.** Everything under `src/` runs in the browser. `src/App.tsx` holds the page list (Writers' room, Cast, Scenes, Voices, Screening, Sound, Video editor, Queue, Gallery, Settings) and the Screening state. `src/renderer/` holds the Three.js engine: `ViewportEngine.ts` draws the stage, `AnimeDummyRig.ts` builds the dummies, `ikSolver.ts` does the limb solving, `physicsEngine.ts` (cannon-es) and `collision.ts` handle bodies and contacts. `src/core/` holds logic that both the page and the server use, such as the compiler, the types and the sequence schema. The page calls the server through a tRPC client created in `src/core/sqliteClient.ts`, which posts to `/trpc`.
 
-**The studio server.** The server is not a separate program. `server/sqlitePlugin.ts` is a Vite plugin: its `configureServer` hook opens an `AnimeBonesDB` (`server/db.ts`) and mounts the HTTP routes on the Vite dev server. These routes are `/trpc` (the tRPC router in `server/trpcRouter.ts`), `/gallery-file`, `/gallery-thumb`, `/edit-import`, and the static folders `/assets/characters` and `/assets/environments`. Because the plugin hooks only the dev server, `npm run preview` has no database API.
+**The studio server.** The server is not a separate program. `server/sqlitePlugin.ts` is a Vite plugin: its `configureServer` hook opens an `AnimeFluxDB` (`server/db.ts`) and mounts the HTTP routes on the Vite dev server. These routes are `/trpc` (the tRPC router in `server/trpcRouter.ts`), `/gallery-file`, `/gallery-thumb`, `/edit-import`, and the static folders `/assets/characters` and `/assets/environments`. Because the plugin hooks only the dev server, `npm run preview` has no database API.
 
-**The MCP server.** `mcp/server.ts` is a stdio MCP process. It opens the same database file with `AnimeBonesDB`, creates a backup at startup, pins itself to one series (`pinProcessSeries` in `server/series.ts`), and registers the tool modules listed in `TOOL_MODULES`. Each module is an `McpToolModule` from `mcp/registry.ts`. `registerModules` wraps `registerTool` so that every change to a shot is recorded in its undo history under the tool's name, and so that tools listed in `DESTRUCTIVE_TOOLS` take a backup before they run. Standard output belongs to the protocol, so all logging goes through `server/logger.ts`, never `console.log`.
+**The MCP server.** `mcp/server.ts` is a stdio MCP process. It opens the same database file with `AnimeFluxDB`, creates a backup at startup, pins itself to one series (`pinProcessSeries` in `server/series.ts`), and registers the tool modules listed in `TOOL_MODULES`. Each module is an `McpToolModule` from `mcp/registry.ts`. `registerModules` wraps `registerTool` so that every change to a shot is recorded in its undo history under the tool's name, and so that tools listed in `DESTRUCTIVE_TOOLS` take a backup before they run. Standard output belongs to the protocol, so all logging goes through `server/logger.ts`, never `console.log`.
 
 **Keeping the page current.** The page and the agents share the database, not memory. The page checks the shot's version about every 1.5 seconds (`shotVersion` in `src/core/sqliteClient.ts`, and an interval in `src/App.tsx`). When the version is newer than its own, it loads the newer copy and notes what changed. SQLite runs in WAL mode with a five-second busy timeout (`server/db.ts`).
 
@@ -73,7 +73,7 @@ All in `src/core/`, shared by the page and the server.
 
 ## The life of a shot
 
-1. **Blocking.** The page edits `ShotState` in React. A change to a pose, a camera or a setting is saved with `saveShot` (the tRPC procedure of the same name, which calls `AnimeBonesDB.saveShot` in `server/db.ts`). The MCP tools in `mcp/tools/keyframes.ts`, `mcp/tools/cameras.ts` and the others call the same methods. Each save writes a history revision.
+1. **Blocking.** The page edits `ShotState` in React. A change to a pose, a camera or a setting is saved with `saveShot` (the tRPC procedure of the same name, which calls `AnimeFluxDB.saveShot` in `server/db.ts`). The MCP tools in `mcp/tools/keyframes.ts`, `mcp/tools/cameras.ts` and the others call the same methods. Each save writes a history revision.
 2. **Compiling the prompt.** `compileSeedancePrompt` in `src/core/compiler.ts` builds the Seedance prompt from the shot's text fields, its spoken lines (`SpokenLine`, passed in by the caller) and a `SeedancePictures` record that says which character sheets and which environment picture exist. The record is what makes the `@Image` numbers in the prompt point at the right pictures. The MCP tool `compile_seedance_prompt` (in `mcp/tools/seedance.ts`) uses the same function.
 3. **Splitting into passes.** `seedanceParts` in `src/core/compiler.ts` cuts a shot that is longer than the tier's limit into passes, and never splits a spoken line between two passes. The limit is 15 or 30 seconds, set by the tier in `TIER_ENDPOINTS`.
 4. **Reviewing the list.** The Shot list page (`src/studio/shots/ShotListPage.tsx`) shows every shot of the series as the passes from step 3, each with its prompt, camera cuts, spoken lines, reference pictures and estimated cost. `buildShotBreakdown` in `server/shotBreakdown.ts` gathers the shots, lines, pictures and past spend, and the pure `breakdownShot` in `src/core/shotBreakdown.ts` builds the list with the same compiler functions the real request uses. The `scenes.breakdown` query and the MCP tool `get_shot_list` both return it. Each pass also carries its takes and its newest guide video, which the page plays, and a pass with no finished take is marked as a clip still needed. A take made from now on keeps the moment of the shot it starts at (`video_renders.segment_start`); `passOfTake` places an older take by the spoken lines and camera cuts its prompt quotes, then by its length, and a take that fits no pass as the shot stands now is listed under the shot as an earlier take. It only reads: nothing is sent or generated.
@@ -108,7 +108,7 @@ Episode exports keep their own table (`sequence_export_jobs`) because their stag
 
 ## Logging and secrets
 
-**Logging.** `createLogger(area)` in `server/logger.ts` returns a logger for one area. Entries have a time, level, source (`server`, `mcp` or `client`), area, event name, data, duration and request id. `log.span` and `log.time` time a block. Warnings and errors are also written to stderr. The level comes from `logs/config.json`, then `ANIME_BONES_LOG_LEVEL`, then `info`, and is re-read every few seconds so that the MCP `set_log_level` tool reaches every process. Browser logs are sent to the `clientLogs` procedure. Files older than 14 days are deleted, and once a day passes 50 MB only warnings and errors are kept.
+**Logging.** `createLogger(area)` in `server/logger.ts` returns a logger for one area. Entries have a time, level, source (`server`, `mcp` or `client`), area, event name, data, duration and request id. `log.span` and `log.time` time a block. Warnings and errors are also written to stderr. The level comes from `logs/config.json`, then `ANIMEFLUX_LOG_LEVEL`, then `info`, and is re-read every few seconds so that the MCP `set_log_level` tool reaches every process. Browser logs are sent to the `clientLogs` procedure. Files older than 14 days are deleted, and once a day passes 50 MB only warnings and errors are kept.
 
 **Scrubbing.** `src/core/logShape.ts` removes secrets before anything is written. Any key value registered with `addLogSecret` is replaced with `[redacted]`. Strings that look like keys (OpenAI `sk-`, ElevenLabs `sk_` and `xi-`, and `Bearer` tokens) are redacted too. A field whose name suggests a secret (`api_key`, `token`, `authorization` and similar) is redacted whatever its value, and so is a secret used as a field name.
 
@@ -118,12 +118,12 @@ Episode exports keep their own table (`sequence_export_jobs`) because their stag
 
 `docs/` also holds a static copy of the studio that GitHub Pages can serve. It is the same page, built with `VITE_DEMO=1`, reading a snapshot instead of a server.
 
-- **Building it.** `npm run demo:build` runs `scripts/build-demo.ts`. It copies `anime-bones.sqlite` to a temporary folder and only ever reads the real project. On the copy it keeps one series (`SERIES` at the top of the script), makes the finished cut the series cut, writes the story outline from `scripts/demo-story.ts`, and gives each shot the effects and music the cut plays over it. Then it calls the real tRPC procedures through `appRouter.createCaller` for everything the pages ask for and writes the answers to `docs/demo/data.json`.
+- **Building it.** `npm run demo:build` runs `scripts/build-demo.ts`. It copies `animeflux.sqlite` to a temporary folder and only ever reads the real project. On the copy it keeps one series (`SERIES` at the top of the script), makes the finished cut the series cut, writes the story outline from `scripts/demo-story.ts`, and gives each shot the effects and music the cut plays over it. Then it calls the real tRPC procedures through `appRouter.createCaller` for everything the pages ask for and writes the answers to `docs/demo/data.json`.
 - **Media.** The script collects every file under `assets/` and `exports/` that the kept answers name, and writes a small copy to `docs/demo/media/`: video at 480 lines (720 for a finished film), sound as MP3, pictures as WebP, all with their tags removed. Names in the data are changed to match. Job files and logs are never copied.
 - **Privacy.** Before anything is written, this computer's folders are taken out of the data, and the build stops if the data or any output file still holds the user name, a home folder, an e-mail address or something shaped like a key. Settings are captured with stand-in keys, so no real key or key ending is read.
 - **In the page.** `src/core/demo.ts` replaces the tRPC HTTP link with `demoLink`. A read is answered by `findAnswer`: the captured answer for the same input, or else the capture that agrees with the request on the most fields. A write is not sent. The few a page makes on its own (`saveShot`, `saveSequence`, `updateAudioTrack`) are kept in memory until reload; the rest throw `DEMO_NOTICE`, which the page shows where it would show any error.
 - **Addresses.** The site may be served from a folder (`https://name.github.io/repo/`). `src/core/demoBase.ts` reads that folder once at load; `stripBase` and `withBase` are used by `src/studio/router.ts`, and `mediaUrl` turns `/assets/...`, `/exports/...`, `/gallery-file/...` and `/gallery-thumb/...` into files under `demo/`. A deep link has no file, so GitHub Pages serves `docs/404.html`, which stores the address and opens the front page; `restoreDeepLink` puts it back before the first render.
-- **Checking it.** `npm run demo:preview` runs `scripts/serve-demo.mjs`, which serves `docs/` under `/anime-bones-studio/` with `404.html` for unknown addresses and byte ranges for video. `--root` serves it at `/` instead.
+- **Checking it.** `npm run demo:preview` runs `scripts/serve-demo.mjs`, which serves `docs/` under `/AnimeFluxStudio/` with `404.html` for unknown addresses and byte ranges for video. `--root` serves it at `/` instead.
 
 When a page starts asking the server a new question, add the call to `captureAll` in `scripts/build-demo.ts`. A question with no captured answer logs `[demo] no captured answer for ...` in the browser console.
 
@@ -135,7 +135,7 @@ When a page starts asking the server a new question, add the call to `captureAll
 
 ## Where to make common changes
 
-- **A new MCP tool.** Add a `registerTool` call to the module in `mcp/tools/` that fits, or add a module, and list it in `TOOL_MODULES` in `mcp/server.ts`. Shot changes made by the tool go through `AnimeBonesDB` so they reach the undo history. Add the tool name to `DESTRUCTIVE_TOOLS` in `mcp/registry.ts` if it replaces a lot of data.
+- **A new MCP tool.** Add a `registerTool` call to the module in `mcp/tools/` that fits, or add a module, and list it in `TOOL_MODULES` in `mcp/server.ts`. Shot changes made by the tool go through `AnimeFluxDB` so they reach the undo history. Add the tool name to `DESTRUCTIVE_TOOLS` in `mcp/registry.ts` if it replaces a lot of data.
 - **A new page.** Add its id to `PAGE_IDS` in `src/core/route.ts` and to `PAGES` in `src/studio/StudioNav.tsx` (the tabs inside `src/studio/TopBar.tsx`, the one top bar every page shows; a page never draws its own, and keeps its own tools on the page), and put its component in `src/studio/`. Pages read the address with `useRoute()` or `currentRoute()` and move with `navigate()` from `src/studio/router.ts`.
 - **A new server call from the page.** Add a procedure to `server/trpcRouter.ts`. The client type comes from the `AppRouter` type, so the page sees it without a separate definition.
 - **A new table.** Add a `CREATE TABLE IF NOT EXISTS` statement next to the code that owns it, called from `initSchema()` or the module's own init function, so existing databases gain the table on the next start.
