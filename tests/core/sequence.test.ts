@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  blankSequence, captionDialogue, clipAtFrame, clipFrames, clipName, clipUrl, editAtMarker, exactRate, layerFrames,
-  markerEndFrame, outputDimensions, rateFraction, rateLabel, splitClip, splitSound, syncDialogueCaptions, timecode,
+  blankSequence, captionDialogue, clipAtFrame, clipFrames, clipName, clipSchema, clipTransformSchema, clipUrl,
+  editAtMarker, exactRate, layerAnchor, layerContent, layerFrames, markerEndFrame, outputDimensions, rateFraction,
+  rateLabel, sequenceSchema, splitClip, splitSound, syncDialogueCaptions, timecode, transitionNames, transitionSchema,
   type CutClip, type CutMarker, type Sequence,
 } from '../../src/core/sequence.ts';
 import { type AudioCue } from '../../src/core/sequenceAudio.ts';
@@ -186,4 +187,55 @@ test('splitting a sound cue makes two cues that meet at the split and moves the 
 test('a layer always covers at least one frame, and layer frames round to the nearest frame', () => {
   assert.deepEqual(layerFrames({ kind: 'title', text: 'x', start: 1, end: 1 }, 24), { start: 24, end: 25 });
   assert.deepEqual(layerFrames({ kind: 'title', text: 'x', start: 0.02, end: 1.02 }, 24), { start: 0, end: 24 });
+});
+
+test('clipFrames accounts for playback speed and freezeStart / freezeEnd holds', () => {
+  assert.equal(clipFrames(clip(1, 0, 2, { speed: 0.5 }), 24), 96);
+  assert.equal(clipFrames(clip(2, 0, 2, { speed: 2 }), 24), 24);
+  assert.equal(clipFrames(clip(3, 0, 1, { freezeStart: 0.5, freezeEnd: 1 }), 24), 60);
+  assert.equal(clipFrames(clip(4, 0, 2, { speed: 2, freezeEnd: 0.5 }), 24), 36);
+});
+
+test('splitClip respects speed and preserves freezeStart on left and freezeEnd on right', () => {
+  const slow = clip(1, 0, 2, { speed: 0.5, freezeStart: 0.5, freezeEnd: 0.5 });
+  // Total = 0.5 + 4.0 + 0.5 = 5.0s = 120 frames. Split at frame 36 (1.5s: 0.5s freeze + 1.0s playing @ 0.5x = 0.5s source).
+  const [left, right] = splitClip(slow, 36, 24);
+  assert.equal(left.end, 0.5);
+  assert.equal(left.freezeStart, 0.5);
+  assert.equal(left.freezeEnd, undefined);
+  assert.equal(right.start, 0.5);
+  assert.equal(right.end, 2);
+  assert.equal(right.freezeStart, undefined);
+  assert.equal(right.freezeEnd, 0.5);
+  assert.equal(clipFrames(left, 24) + clipFrames(right, 24), clipFrames(slow, 24));
+  assert.throws(() => splitClip(slow, 6, 24), /playing portion/);
+});
+
+test('clipTransformSchema, dip_to_white transition, layer fades, blend modes, and video layers parse cleanly', () => {
+  const tr = clipTransformSchema.parse({ scale: 1.35, panX: -0.2, endScale: 1.5, endPanY: 0.1, rotateDeg: 2.5 });
+  assert.deepEqual(tr, { scale: 1.35, panX: -0.2, panY: 0, endScale: 1.5, endPanY: 0.1, rotateDeg: 2.5 });
+  assert.equal(clipTransformSchema.safeParse({ scale: 0.8 }).success, false);
+  assert.equal(clipTransformSchema.safeParse({ rotateDeg: 60 }).success, false);
+
+  assert.equal(transitionNames.dip_to_white, 'Dip to white');
+  assert.equal(transitionSchema.safeParse({ kind: 'dip_to_white', seconds: 0.5 }).success, true);
+
+  const title = layerContent.parse({ kind: 'title', text: 'Act I', start: 0, end: 3, fadeIn: 0.5, fadeOut: 0.5 });
+  assert.equal(title.fadeIn, 0.5);
+  const img = layerContent.parse({ kind: 'image', path: 'assets/logo.png', start: 0, end: 2, blend: 'screen', fadeIn: 0.25 });
+  assert.equal(img.kind === 'image' ? img.blend : undefined, 'screen');
+  const vid = layerContent.parse({
+    kind: 'video', path: 'assets/rain.mp4', start: 0, end: 4, sourceStart: 0.5, loop: true, scale: 1, opacity: 0.7,
+    blend: 'add', fadeIn: 0.3, fadeOut: 0.4,
+  });
+  assert.equal(vid.kind, 'video');
+  assert.equal(layerAnchor(vid), 'center');
+
+  // Backward compatibility: legacy sequence without any new fields still parses identically.
+  const parsed = sequenceSchema.parse({
+    name: 'Legacy Cut', ratio: '16:9', fps: 24, fit: 'fit',
+    clips: [clipSchema.parse(clip(1, 0, 2))],
+  });
+  assert.equal(parsed.clips[0].speed, undefined);
+  assert.equal(parsed.clips[0].transform, undefined);
 });

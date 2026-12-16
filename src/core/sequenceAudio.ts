@@ -9,7 +9,48 @@ export const busNames:Record<BusRole,string>={production:'Clip sound',dialogue:'
 export const stemRoles=[...busRoles,'music_effects'] as const;
 export type StemRole=typeof stemRoles[number];
 export const stemNames:Record<StemRole|'mix',string>={...busNames,mix:'Full mix',music_effects:'Music & effects'};
-const mixFields={gainDb:adjustmentFields.gainDb,balance:adjustmentFields.balance,mute:z.boolean().optional()};
+export const reverbPresets=['room','hall','courtyard','dojo','dream','flashback'] as const;
+export type ReverbPreset=typeof reverbPresets[number];
+export const audioFxSchema=z.object({
+  eq:z.object({
+    highpassHz:z.number().min(20).max(4000).optional().describe('High-pass cutoff frequency in Hz (20–4000).'),
+    lowpassHz:z.number().min(400).max(22000).optional().describe('Low-pass cutoff frequency in Hz (400–22000).'),
+    lowDb:z.number().min(-24).max(24).optional().describe('Low-shelf gain at 120 Hz in dB (-24 to +24).'),
+    midHz:z.number().min(200).max(8000).optional().describe('Mid peaking band center frequency in Hz (200–8000, default 1500).'),
+    midDb:z.number().min(-24).max(24).optional().describe('Mid peaking band gain in dB (-24 to +24).'),
+    midQ:z.number().min(0.2).max(10).optional().describe('Mid peaking band Q factor (0.2–10, default 1).'),
+    highDb:z.number().min(-24).max(24).optional().describe('High-shelf gain at 6000 Hz in dB (-24 to +24).'),
+  }).strict().optional().describe('Parametric and shelf EQ (highpass, lowpass, low/mid/high bands).'),
+  compressor:z.object({
+    thresholdDb:z.number().min(-60).max(0).optional().describe('Compression threshold in dBFS (-60 to 0, default -18).'),
+    ratio:z.number().min(1).max(20).optional().describe('Compression ratio (1–20, default 4).'),
+    attackMs:z.number().min(0.1).max(500).optional().describe('Attack time in ms (0.1–500, default 10).'),
+    releaseMs:z.number().min(5).max(2000).optional().describe('Release time in ms (5–2000, default 100).'),
+    makeupDb:z.number().min(-12).max(24).optional().describe('Post-compression makeup gain in dB (-12 to +24, default 0).'),
+  }).strict().optional().describe('Dynamic range compressor.'),
+  deesser:z.number().min(0).max(1).optional().describe('Vocal sibilance reduction intensity (0 off to 1 max).'),
+  gate:z.object({
+    thresholdDb:z.number().min(-90).max(0).optional().describe('Noise gate threshold in dBFS (-90 to 0, default -45).'),
+    releaseMs:z.number().min(5).max(2000).optional().describe('Noise gate release time in ms (5–2000, default 120).'),
+  }).strict().optional().describe('Downward noise gate.'),
+  reverb:z.object({
+    preset:z.enum(reverbPresets).optional().describe('Space preset: room, hall, courtyard, dojo, dream, or flashback (default room).'),
+    wet:z.number().min(0).max(1).optional().describe('Reverb wet mix amount (0 off to 1 max, default 0.3).'),
+    decay:z.number().min(0.1).max(6).optional().describe('Reverb tail decay time in seconds (0.1–6).'),
+  }).strict().optional().describe('Space reverb with anime-ready presets (room, hall, courtyard, dojo, dream, flashback).'),
+}).strict().describe('Per-cue or per-bus audio DSP chain: gate, EQ, de-esser, compressor, and reverb.');
+export type AudioFx=z.infer<typeof audioFxSchema>;
+export function hasAudioFx(fx?:AudioFx):boolean {
+  if(!fx)return false;
+  if(fx.gate!==undefined)return true;
+  if(fx.eq && (fx.eq.highpassHz!==undefined || fx.eq.lowpassHz!==undefined ||
+    (fx.eq.lowDb ?? 0)!==0 || (fx.eq.midDb ?? 0)!==0 || (fx.eq.highDb ?? 0)!==0))return true;
+  if((fx.deesser ?? 0)>0)return true;
+  if(fx.compressor!==undefined && ((fx.compressor.ratio ?? 4)>1 || (fx.compressor.makeupDb ?? 0)!==0))return true;
+  if(fx.reverb!==undefined && (fx.reverb.wet ?? 0.3)>0)return true;
+  return false;
+}
+const mixFields={gainDb:adjustmentFields.gainDb,balance:adjustmentFields.balance,mute:z.boolean().optional(),fx:audioFxSchema.optional()};
 export const busSchema=z.object({...mixFields,solo:z.boolean().optional()}).strict();
 export const busesSchema=z.object({
   production:busSchema.optional(),dialogue:busSchema.optional(),music:busSchema.optional(),sfx:busSchema.optional(),
@@ -17,6 +58,8 @@ export const busesSchema=z.object({
 export type AudioBuses=z.infer<typeof busesSchema>;
 const gainPoint=z.object({at:z.number().nonnegative(),gainDb:z.number().min(-60).max(12)}).strict();
 export type GainPoint=z.infer<typeof gainPoint>;
+export const panPoint=z.object({at:z.number().nonnegative(),pan:z.number().min(-1).max(1)}).strict();
+export type PanPoint=z.infer<typeof panPoint>;
 export const fadeCurve=z.enum(['linear','equal_power']);
 export const cueSchema=z.object({
   id:z.string().uuid(),role:z.enum(cueRoles),label:z.string().trim().min(1).max(160),
@@ -33,6 +76,7 @@ export const cueSchema=z.object({
   detachedFrom:z.string().uuid().optional().describe('Original picture clip ID for detached embedded sound.'),
   text:z.string().max(4000).optional(),...mixFields,
   gainPoints:z.array(gainPoint).max(256).optional().describe('Cue-relative seconds and gain offsets in dB. Interpolates linearly in dB and holds the first and last values.'),
+  panPoints:z.array(panPoint).max(256).optional().describe('Cue-relative seconds and stereo pan offsets (-1 left to +1 right). Interpolates linearly and holds first/last values.'),
 }).strict();
 export type AudioCue=z.infer<typeof cueSchema>;
 export const duckingSchema=z.object({
@@ -82,6 +126,12 @@ export function cueProblem(c:AudioCue):string|undefined {
     const sample=samples(point.at);
     if(sample<=previous || sample>length)return 'Volume keyframes must be in increasing order within the cue.';
     previous=sample;
+  }
+  let previousPan=-1;
+  for(const point of c.panPoints ?? []){
+    const sample=samples(point.at);
+    if(sample<=previousPan || sample>length)return 'Pan keyframes must be in increasing order within the cue.';
+    previousPan=sample;
   }
 }
 export const audioCuesSchema=z.array(cueSchema).superRefine((cues,ctx)=>{
@@ -136,6 +186,7 @@ export function trimCue(c:AudioCue,from:number,to:number):AudioCue{
   else {next.sourceIn=(samples(c.sourceIn)+a)/sampleRate;next.sourceOut=(samples(c.sourceIn)+b)/sampleRate;}
   next.fadeWindow=c.fadeIn || c.fadeOut?{...c.fadeWindow,head:head/sampleRate,tail:tail/sampleRate}:undefined;
   next.gainPoints=windowGainPoints(c.gainPoints,a/sampleRate,b/sampleRate);
+  next.panPoints=windowPanPoints(c.panPoints,a/sampleRate,b/sampleRate);
   return next;
 }
 export function automationDb(points:GainPoint[]|undefined,time:number){
@@ -156,5 +207,25 @@ export function windowGainPoints(points:GainPoint[]|undefined,from:number,to:num
   const kept=points.filter(p=>p.at>=from && p.at<=to).map(p=>({...p,at:p.at-from}));
   if(!kept.length || (points[0].at<from && kept[0].at>0))kept.unshift({at:0,gainDb:automationDb(points,from)});
   if(points.at(-1)!.at>to && kept.at(-1)!.at<to-from)kept.push({at:to-from,gainDb:automationDb(points,to)});
+  return kept;
+}
+export function automationPan(points:PanPoint[]|undefined,time:number){
+  if(!points?.length)return 0;
+  let previous=points[0];
+  for(const next of points){
+    if(time<=next.at){
+      if(previous===next)return next.pan;
+      return previous.pan+(next.pan-previous.pan)*(time-previous.at)/(next.at-previous.at);
+    }
+    previous=next;
+  }
+  return previous.pan;
+}
+export function windowPanPoints(points:PanPoint[]|undefined,from:number,to:number):PanPoint[]|undefined{
+  if(!points?.length)return;
+  // Endpoints beyond the original curve already hold the nearest value.
+  const kept=points.filter(p=>p.at>=from && p.at<=to).map(p=>({...p,at:p.at-from}));
+  if(!kept.length || (points[0].at<from && kept[0].at>0))kept.unshift({at:0,pan:automationPan(points,from)});
+  if(points.at(-1)!.at>to && kept.at(-1)!.at<to-from)kept.push({at:to-from,pan:automationPan(points,to)});
   return kept;
 }

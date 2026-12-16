@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { depthPassMaterial } from './depthPass';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { evaluateAnimeCamera } from '../core/cameras';
+import { evaluateAnimeCamera, type EvaluatedCameraTransform, lensMmToFovDeg } from '../core/cameras';
 import { evaluateFxMacrosAtTime } from '../core/fxMacros';
 import { plateCutsInRange, plateFrameTime } from '../core/backgroundPlates';
 import { getActiveCameraCut } from '../core/samuraiDuel';
-import { evaluatePoseAtTime } from '../core/timing';
+import { applyEasing, evaluatePoseAtTime } from '../core/timing';
 import { evaluateActorPose, isStepped, shotFrameTime, shotPoseTime } from '../core/playback';
 import {
   applyTrackOffset,
@@ -53,6 +53,73 @@ export interface CameraHudMetrics {
   activePresetId: CameraPresetId;
   activeCutLabel: string | null;
   activeFxLabels: string[];
+}
+
+/**
+ * Evaluates a CameraCut across normT in [0, 1].
+ * If any animated or custom camera override is present on the cut (endPresetId, customPos/Target,
+ * endPos/Target, fovMm/endFovMm, dutchDeg/endDutchDeg), interpolates smoothly using `cameraEasing`
+ * (default 'easeInOut'); otherwise falls back identically to static/preset `evaluateAnimeCamera`.
+ */
+export function evaluateAnimatedCameraCut(
+  cut: CameraCut,
+  targetBones: Record<BoneName, THREE.Vector3>,
+  normT: number,
+  facingDeg: number
+): EvaluatedCameraTransform {
+  const hasOverride =
+    cut.endPresetId !== undefined ||
+    cut.customPos !== undefined ||
+    cut.customTarget !== undefined ||
+    cut.endPos !== undefined ||
+    cut.endTarget !== undefined ||
+    cut.fovMm !== undefined ||
+    cut.endFovMm !== undefined ||
+    cut.dutchDeg !== undefined ||
+    cut.endDutchDeg !== undefined;
+
+  if (!hasOverride) {
+    return evaluateAnimeCamera(cut.presetId, targetBones, normT, facingDeg);
+  }
+
+  const easeT = applyEasing(normT, cut.cameraEasing ?? 'easeInOut');
+  const startBase = evaluateAnimeCamera(cut.presetId, targetBones, cut.endPresetId ? 0 : normT, facingDeg);
+  const endBase = cut.endPresetId
+    ? evaluateAnimeCamera(cut.endPresetId, targetBones, 1, facingDeg)
+    : startBase;
+
+  const p0 = cut.customPos ? new THREE.Vector3(...cut.customPos) : startBase.position.clone();
+  const p1 = cut.endPos
+    ? new THREE.Vector3(...cut.endPos)
+    : cut.endPresetId
+      ? endBase.position.clone()
+      : p0.clone();
+
+  const t0 = cut.customTarget ? new THREE.Vector3(...cut.customTarget) : startBase.target.clone();
+  const t1 = cut.endTarget
+    ? new THREE.Vector3(...cut.endTarget)
+    : cut.endPresetId
+      ? endBase.target.clone()
+      : t0.clone();
+
+  const l0 = cut.fovMm ?? startBase.effectiveLensMm;
+  const l1 = cut.endFovMm ?? (cut.endPresetId ? endBase.effectiveLensMm : l0);
+
+  const r0 = cut.dutchDeg ?? startBase.rollDeg;
+  const r1 = cut.endDutchDeg ?? (cut.endPresetId ? endBase.rollDeg : r0);
+
+  const position = p0.lerp(p1, easeT);
+  const target = t0.lerp(t1, easeT);
+  const lensMm = Math.max(8, Math.min(300, l0 + (l1 - l0) * easeT));
+  const rollDeg = r0 + (r1 - r0) * easeT;
+
+  return {
+    position,
+    target,
+    fovDeg: lensMmToFovDeg(lensMm),
+    rollDeg,
+    effectiveLensMm: Math.round(lensMm),
+  };
 }
 
 export class ViewportEngine {
@@ -314,7 +381,7 @@ export class ViewportEngine {
     this.ikHandlesGroup.visible = true;
     for (const limb of Object.keys(LIMB_DEFS) as LimbId[]) {
       const def = LIMB_DEFS[limb];
-      const worldPos = def.effector.clone().applyMatrix4(rig.bones[def.lower].matrixWorld);
+      const worldPos = def.endEffector.clone().applyMatrix4(rig.bones[def.end].matrixWorld);
       const mesh = this.ikHandleMeshes[limb];
       mesh.position.copy(worldPos);
       mesh.material =
@@ -884,7 +951,10 @@ export class ViewportEngine {
       }
     }
 
-    const camEval = evaluateAnimeCamera(presetId, targetBones, normT, this.cameraFacingDeg(activeCut, qTime));
+    const facingDeg = this.cameraFacingDeg(activeCut, qTime);
+    const camEval = activeCut
+      ? evaluateAnimatedCameraCut(activeCut, targetBones, normT, facingDeg)
+      : evaluateAnimeCamera(presetId, targetBones, normT, facingDeg);
 
     // Apply 3D camera FX macros (screenshake, zoom punch, roll trauma)
     this.shotCamera.position.copy(camEval.position);

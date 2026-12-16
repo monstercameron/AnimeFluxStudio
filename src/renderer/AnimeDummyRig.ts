@@ -21,6 +21,7 @@ interface PartEntry {
   boneName: BoneName;
   paletteRole: PaletteRole;
   semanticColor: string;
+  colorOverride?: string;
 }
 
 /** How far the wrist cocks a katana from square to the forearm, toward the line of the arm. */
@@ -126,10 +127,11 @@ export class AnimeDummyRig {
     paletteRole: PaletteRole,
     offset: [number, number, number] = [0, 0, 0],
     rotation: [number, number, number] = [0, 0, 0],
-    outlineScale = 1.045
+    outlineScale = 1.045,
+    colorOverride?: string
   ): { mesh: THREE.Mesh; outline: THREE.Mesh } {
     const mat = new THREE.MeshToonMaterial({
-      color: this.getRoleColor(paletteRole),
+      color: colorOverride ?? this.getRoleColor(paletteRole),
     });
     const mesh = new THREE.Mesh(geometry, mat);
     mesh.position.set(offset[0], offset[1], offset[2]);
@@ -151,6 +153,7 @@ export class AnimeDummyRig {
       boneName,
       paletteRole,
       semanticColor: semPal[paletteRole],
+      colorOverride,
     });
     return { mesh, outline };
   }
@@ -164,12 +167,16 @@ export class AnimeDummyRig {
       head,
       leftUpperArm,
       leftLowerArm,
+      leftHand,
       rightUpperArm,
       rightLowerArm,
+      rightHand,
       leftUpperLeg,
       leftLowerLeg,
+      leftFoot,
       rightUpperLeg,
       rightLowerLeg,
+      rightFoot,
     } = this.bones;
 
     // Clean anatomical spacing so adjacent body segments never overlap or Z-fight
@@ -226,12 +233,16 @@ export class AnimeDummyRig {
     leftUpperArm.add(leftLowerArm);
     this.addPart(leftLowerArm, new THREE.SphereGeometry(0.04, 8, 8), 'leftLowerArm', 'skin', [0, 0, 0]);
     this.addPart(leftLowerArm, new THREE.CapsuleGeometry(0.036, 0.18, 6, 10), 'leftLowerArm', 'skin', [0, -0.135, 0]);
-    this.addPart(leftLowerArm, new THREE.BoxGeometry(0.058, 0.072, 0.04), 'leftLowerArm', 'skin', [0, -0.275, 0.01]);
+
+    // Left wrist / hand joint (preserves exact world position when leftHand = [0, 0, 0])
+    leftHand.position.set(0, -0.25, 0);
+    leftLowerArm.add(leftHand);
+    this.addPart(leftHand, new THREE.BoxGeometry(0.058, 0.072, 0.04), 'leftHand', 'skin', [0, -0.025, 0.01]);
 
     // Left hand prop socket
-    this.leftPropGroup.position.set(0, -0.28, 0.055);
+    this.leftPropGroup.position.set(0, -0.03, 0.055);
     this.leftPropGroup.rotation.set(Math.PI / 2, 0, 0);
-    leftLowerArm.add(this.leftPropGroup);
+    leftHand.add(this.leftPropGroup);
 
     rightUpperArm.position.set(-0.215, 0.225, 0);
     chest.add(rightUpperArm);
@@ -242,12 +253,16 @@ export class AnimeDummyRig {
     rightUpperArm.add(rightLowerArm);
     this.addPart(rightLowerArm, new THREE.SphereGeometry(0.04, 8, 8), 'rightLowerArm', 'skin', [0, 0, 0]);
     this.addPart(rightLowerArm, new THREE.CapsuleGeometry(0.036, 0.18, 6, 10), 'rightLowerArm', 'skin', [0, -0.135, 0]);
-    this.addPart(rightLowerArm, new THREE.BoxGeometry(0.058, 0.072, 0.04), 'rightLowerArm', 'skin', [0, -0.275, 0.01]);
+
+    // Right wrist / hand joint (preserves exact world position when rightHand = [0, 0, 0])
+    rightHand.position.set(0, -0.25, 0);
+    rightLowerArm.add(rightHand);
+    this.addPart(rightHand, new THREE.BoxGeometry(0.058, 0.072, 0.04), 'rightHand', 'skin', [0, -0.025, 0.01]);
 
     // Right hand prop socket + Anime Hype-Warp Smear Arc
-    this.rightPropGroup.position.set(0, -0.28, 0.055);
+    this.rightPropGroup.position.set(0, -0.03, 0.055);
     this.rightPropGroup.rotation.set(Math.PI / 2, 0, 0);
-    rightLowerArm.add(this.rightPropGroup);
+    rightHand.add(this.rightPropGroup);
 
     const smearGeo = new THREE.RingGeometry(0.32, 0.98, 16, 1, -Math.PI * 0.35, Math.PI * 0.72);
     const smearMat = new THREE.MeshBasicMaterial({
@@ -273,7 +288,11 @@ export class AnimeDummyRig {
     leftUpperLeg.add(leftLowerLeg);
     this.addPart(leftLowerLeg, new THREE.SphereGeometry(0.048, 8, 8), 'leftLowerLeg', 'outfitSecondary', [0, 0, 0]);
     this.addPart(leftLowerLeg, new THREE.CapsuleGeometry(0.046, 0.31, 6, 10), 'leftLowerLeg', 'outfitSecondary', [0, -0.21, 0]);
-    this.addPart(leftLowerLeg, new THREE.BoxGeometry(0.082, 0.068, 0.185), 'leftLowerLeg', 'accent', [0, -0.425, 0.045]);
+
+    // Left ankle / foot joint (preserves exact world position when leftFoot = [0, 0, 0])
+    leftFoot.position.set(0, -0.41, 0);
+    leftLowerLeg.add(leftFoot);
+    this.addPart(leftFoot, new THREE.BoxGeometry(0.082, 0.068, 0.185), 'leftFoot', 'accent', [0, -0.015, 0.045]);
 
     rightUpperLeg.position.set(-0.105, -0.075, 0);
     hips.add(rightUpperLeg);
@@ -284,7 +303,11 @@ export class AnimeDummyRig {
     rightUpperLeg.add(rightLowerLeg);
     this.addPart(rightLowerLeg, new THREE.SphereGeometry(0.048, 8, 8), 'rightLowerLeg', 'outfitSecondary', [0, 0, 0]);
     this.addPart(rightLowerLeg, new THREE.CapsuleGeometry(0.046, 0.31, 6, 10), 'rightLowerLeg', 'outfitSecondary', [0, -0.21, 0]);
-    this.addPart(rightLowerLeg, new THREE.BoxGeometry(0.082, 0.068, 0.185), 'rightLowerLeg', 'accent', [0, -0.425, 0.045]);
+
+    // Right ankle / foot joint (preserves exact world position when rightFoot = [0, 0, 0])
+    rightFoot.position.set(0, -0.41, 0);
+    rightLowerLeg.add(rightFoot);
+    this.addPart(rightFoot, new THREE.BoxGeometry(0.082, 0.068, 0.185), 'rightFoot', 'accent', [0, -0.015, 0.045]);
   }
 
   private rebuildHairProxy() {
@@ -346,7 +369,7 @@ export class AnimeDummyRig {
   private rebuildHandProp(hand: 'right' | 'left', propId: PropId) {
     const group = hand === 'right' ? this.rightPropGroup : this.leftPropGroup;
     const oldMeshes = hand === 'right' ? this.rightPropMeshes : this.leftPropMeshes;
-    const boneName: BoneName = hand === 'right' ? 'rightLowerArm' : 'leftLowerArm';
+    const boneName: BoneName = hand === 'right' ? 'rightHand' : 'leftHand';
 
     // Remove previous prop meshes (keep katanaSmearMesh on rightPropGroup)
     for (const m of oldMeshes) {
@@ -361,7 +384,7 @@ export class AnimeDummyRig {
     // A sword is not held at a right angle to the forearm: the wrist cocks it toward the line of
     // the arm. Without that, a hanging arm could only point the blade straight ahead, and no
     // guard could put both hands on the hilt with the tip at the opponent.
-    const swordTiltProps: PropId[] = ['katana', 'wakizashi', 'odachi', 'saya', 'longsword', 'scimitar', 'rapier', 'energy_saber'];
+    const swordTiltProps: PropId[] = ['katana', 'bokken', 'wakizashi', 'odachi', 'saya', 'longsword', 'scimitar', 'rapier', 'energy_saber'];
     const sword = swordTiltProps.includes(propId);
     group.rotation.x = Math.PI / 2 + (sword ? KATANA_GRIP_TILT : 0);
     // Turn the blade over along its length: the prop's +Z (the spine, which a curved blade bows
@@ -378,7 +401,9 @@ export class AnimeDummyRig {
         boneName,
         prim.role,
         prim.offset,
-        prim.rotation ?? [0, 0, 0]
+        prim.rotation ?? [0, 0, 0],
+        1.045,
+        prim.colorOverride
       );
       if (propId === 'umbrella' || propId === 'visor' || propId === 'kasa_hat') {
         (mesh.material as THREE.MeshToonMaterial).side = THREE.DoubleSide;
@@ -426,14 +451,14 @@ export class AnimeDummyRig {
     for (const part of this.parts) {
       if (mode === 'guide') {
         const mat = new THREE.MeshToonMaterial({
-          color: this.getRoleColor(part.paletteRole),
+          color: part.colorOverride ?? this.getRoleColor(part.paletteRole),
           side: part.mesh === this.cloakMesh ? THREE.DoubleSide : THREE.FrontSide,
         });
         part.mesh.material = mat;
         part.outline.visible = true;
       } else if (mode === 'flat') {
         const mat = new THREE.MeshBasicMaterial({
-          color: this.getRoleColor(part.paletteRole),
+          color: part.colorOverride ?? this.getRoleColor(part.paletteRole),
           side: part.mesh === this.cloakMesh ? THREE.DoubleSide : THREE.FrontSide,
         });
         part.mesh.material = mat;

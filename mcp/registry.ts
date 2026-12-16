@@ -200,6 +200,10 @@ export const boneNameSchema = z.enum([
   'leftLowerLeg',
   'rightUpperLeg',
   'rightLowerLeg',
+  'leftHand',
+  'rightHand',
+  'leftFoot',
+  'rightFoot',
 ]);
 
 export const vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
@@ -207,9 +211,9 @@ export const vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
 export const proportionSchema = z.enum(['shonen', 'seinen', 'shojo', 'chibi', 'child']);
 export const hairStyleSchema = z.enum(['spiky', 'long', 'ponytail', 'none']);
 export const easingSchema = z.enum(['linear', 'snapOut', 'overshoot', 'easeInOut', 'easeIn', 'hold']);
-export const cadenceSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+export const cadenceSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 export const aspectRatioSchema = z.enum(['16:9', '9:16', '21:9', '1:1']);
-export const passModeSchema = z.enum(['guide', 'mask', 'depth', 'edges']);
+export const passModeSchema = z.enum(['guide', 'flat', 'mask', 'depth', 'edges']);
 export const seedanceTierSchema = z.enum([
   'seedance-2.5-us',
   'seedance-2.5-flash',

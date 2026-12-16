@@ -1,9 +1,21 @@
 import { z } from 'zod';
 import { clampPoseToHumanLimits } from '../../src/core/anatomy';
 import { clonePose, evaluatePoseAtTime } from '../../src/core/timing';
-import type { ActorTrack, Keyframe, PoseData, ShotState, Vec3 } from '../../src/core/types';
+import type { ActorTrack, AnimeCadence, Keyframe, PoseData, ShotState, Vec3 } from '../../src/core/types';
 import { HeadlessRig, LIMB_LABELS, LimbId } from '../../src/renderer/ikSolver';
-import { easingSchema, errorResult, jsonResult, limbSchema, McpToolModule, shotIdSchema, vec3Schema } from '../registry';
+import {
+  allPoseIds,
+  easingSchema,
+  errorResult,
+  jsonResult,
+  limbSchema,
+  McpToolModule,
+  resolvePosePreset,
+  shotIdSchema,
+  vec3Schema,
+} from '../registry';
+
+const cadence4Schema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 
 interface Located {
   shot: ShotState;
@@ -41,19 +53,31 @@ function locate(
   };
 }
 
-function writePose(loc: Located, pose: PoseData, label: string | undefined, easing: Keyframe['easing'] | undefined): Keyframe {
+function writePose(
+  loc: Located,
+  pose: PoseData,
+  label: string | undefined,
+  easing: Keyframe['easing'] | undefined,
+  cadence?: AnimeCadence,
+  idSuffix?: number
+): Keyframe {
   const finalPose = loc.shot.respectAnatomy ? clampPoseToHumanLimits(pose) : pose;
   if (loc.keyframe) {
     loc.keyframe.pose = finalPose;
     if (label) loc.keyframe.label = label;
     if (easing) loc.keyframe.easing = easing;
+    if (cadence !== undefined) loc.keyframe.cadence = cadence;
     return loc.keyframe;
   }
   const kf: Keyframe = {
-    id: `${loc.actor.character.id}-kf-${Date.now()}`,
+    id:
+      idSuffix !== undefined
+        ? `${loc.actor.character.id}-kf-${Date.now()}-${idSuffix}`
+        : `${loc.actor.character.id}-kf-${Date.now()}`,
     time: Number(loc.time.toFixed(4)),
     label: label ?? `IK @ ${loc.time.toFixed(2)}s`,
     easing: easing ?? 'snapOut',
+    ...(cadence !== undefined ? { cadence } : {}),
     pose: finalPose,
   };
   loc.actor.keyframes.push(kf);
@@ -161,6 +185,14 @@ export const ikModule: McpToolModule = {
           leftHand: vec3Schema.optional().describe('Target position for left hand grip (ignored if gripRightProp is true)'),
           rightFoot: vec3Schema.optional().describe('Target position for right boot sole'),
           leftFoot: vec3Schema.optional().describe('Target position for left boot sole'),
+          rightWrist: vec3Schema
+            .optional()
+            .describe('Optional right wrist rotation [rx, ry, rz] degrees (X[-75,75], Y[-45,45], Z[-35,35]) for weapon angle control'),
+          leftWrist: vec3Schema.optional().describe('Optional left wrist rotation [rx, ry, rz] degrees'),
+          rightAnkle: vec3Schema
+            .optional()
+            .describe('Optional right ankle rotation [rx, ry, rz] degrees (X[-45,65], Y[-25,25], Z[-30,30])'),
+          leftAnkle: vec3Schema.optional().describe('Optional left ankle rotation [rx, ry, rz] degrees'),
           poleHints: z
             .object({ rightArm: vec3Schema.optional(), leftArm: vec3Schema.optional(), rightLeg: vec3Schema.optional(), leftLeg: vec3Schema.optional() })
             .optional()
@@ -176,6 +208,7 @@ export const ikModule: McpToolModule = {
           groundY: z.number().default(0),
           label: z.string().min(1).optional(),
           easing: easingSchema.optional(),
+          cadence: cadence4Schema.optional().describe('Optional per-beat anime cadence override (1|2|3|4) for stepped playback'),
         },
       },
       async (args) => {
@@ -210,6 +243,10 @@ export const ikModule: McpToolModule = {
             leftHand: toWorld(args.leftHand),
             rightFoot: toWorld(args.rightFoot),
             leftFoot: toWorld(args.leftFoot),
+            rightWrist: args.rightWrist,
+            leftWrist: args.leftWrist,
+            rightAnkle: args.rightAnkle,
+            leftAnkle: args.leftAnkle,
             poleHints: args.poleHints
               ? Object.fromEntries(Object.entries(args.poleHints).flatMap(([k, v]) => (v ? [[k, toWorld(v)]] : [])))
               : undefined,
@@ -223,7 +260,7 @@ export const ikModule: McpToolModule = {
           shot.respectAnatomy
         );
 
-        const kf = writePose(loc, solved.pose, args.label, args.easing);
+        const kf = writePose(loc, solved.pose, args.label, args.easing, args.cadence);
         ctx.db.saveShot(args.shotId, shot);
         return jsonResult({
           ok: true,
@@ -233,6 +270,153 @@ export const ikModule: McpToolModule = {
           lookAtWorld,
           limbs: solved.limbs,
           effectors: solved.effectors,
+        });
+      }
+    );
+
+    const batchBeatSchema = z.object({
+      actorId: z.string().min(1),
+      time: z.number().min(0).optional(),
+      keyframeId: z.string().min(1).optional(),
+      posePresetId: z.string().optional().describe('Optional base pose preset before solving IK constraints'),
+      space: targetSpaceSchema,
+      rootPos: vec3Schema.optional(),
+      facingDeg: z.number().min(-360).max(360).optional(),
+      rightHand: vec3Schema.optional(),
+      leftHand: vec3Schema.optional(),
+      rightFoot: vec3Schema.optional(),
+      leftFoot: vec3Schema.optional(),
+      rightWrist: vec3Schema.optional(),
+      leftWrist: vec3Schema.optional(),
+      rightAnkle: vec3Schema.optional(),
+      leftAnkle: vec3Schema.optional(),
+      poleHints: z
+        .object({
+          rightArm: vec3Schema.optional(),
+          leftArm: vec3Schema.optional(),
+          rightLeg: vec3Schema.optional(),
+          leftLeg: vec3Schema.optional(),
+        })
+        .optional(),
+      lookAt: vec3Schema.optional(),
+      lookAtActorId: z.string().min(1).optional(),
+      chestLookWeight: z.number().min(0).max(0.7).default(0.35),
+      gripRightProp: z.boolean().default(false),
+      gripOffsetM: z.number().min(-0.4).max(0.4).default(-0.1),
+      plantFeet: z.boolean().default(false),
+      groundY: z.number().default(0),
+      label: z.string().min(1).optional(),
+      easing: easingSchema.optional(),
+      cadence: cadence4Schema.optional(),
+    });
+
+    server.registerTool(
+      'batch_pose_ik',
+      {
+        title: 'Batch Pose IK Choreography (Atomic)',
+        description:
+          'Author an entire multi-beat choreography sequence (up to 100 beats across one or more actors) using full-body IK, wrist/ankle angles, two-hand weapon grips, lookAt, foot planting, and per-beat cadence in ONE atomic SQLite save and single undo revision.',
+        inputSchema: {
+          shotId: shotIdSchema,
+          beats: z.array(batchBeatSchema).min(1).max(100),
+        },
+      },
+      async (args) => {
+        const shot = ctx.db.loadShot(args.shotId);
+        if (!shot) return errorResult(`Shot "${args.shotId}" not found.`);
+
+        const rigCache = new Map<string, HeadlessRig>();
+        const getRig = (actor: ActorTrack): HeadlessRig => {
+          let r = rigCache.get(actor.character.id);
+          if (!r) {
+            r = new HeadlessRig(actor.character);
+            rigCache.set(actor.character.id, r);
+          }
+          return r;
+        };
+
+        const results: Array<{
+          actorId: string;
+          keyframeId: string;
+          time: number;
+          createdKeyframe: boolean;
+          limbs: ReturnType<HeadlessRig['solvePoseIK']>['limbs'];
+        }> = [];
+
+        for (let idx = 0; idx < args.beats.length; idx++) {
+          const beat = args.beats[idx];
+          const loc = locate(shot, beat.actorId, beat.time, beat.keyframeId);
+          if (typeof loc === 'string') return errorResult(`Beat #${idx}: ${loc}`);
+
+          if (beat.posePresetId) {
+            const preset = resolvePosePreset(ctx, beat.posePresetId);
+            if (!preset) {
+              return errorResult(
+                `Beat #${idx}: Unknown pose preset "${beat.posePresetId}". Available: ${allPoseIds(ctx).join(', ')}`
+              );
+            }
+            loc.basePose = preset;
+          }
+
+          const baseForSpace = clonePose(loc.basePose);
+          if (beat.rootPos) baseForSpace.rootPos = [...beat.rootPos];
+          if (beat.facingDeg !== undefined) {
+            baseForSpace.bones.hips = [baseForSpace.bones.hips[0], beat.facingDeg, baseForSpace.bones.hips[2]];
+          }
+
+          const toWorld = (pt?: Vec3): Vec3 | undefined =>
+            !pt ? undefined : beat.space === 'actor' ? HeadlessRig.actorRelativeToWorld(baseForSpace, pt) : pt;
+
+          let lookAtWorld: Vec3 | undefined = beat.lookAt;
+          if (!lookAtWorld && beat.lookAtActorId) {
+            const targetActor = shot.actors.find((a) => a.character.id === beat.lookAtActorId);
+            if (!targetActor) return errorResult(`Beat #${idx}: lookAtActorId "${beat.lookAtActorId}" not found in shot.`);
+            const targetPose = evaluatePoseAtTime(targetActor.keyframes, loc.time, shot.fps, shot.cadence);
+            lookAtWorld = getRig(targetActor).report(targetPose).bones.head;
+          }
+
+          const solved = getRig(loc.actor).solvePoseIK(
+            loc.basePose,
+            {
+              rootPos: beat.rootPos,
+              facingDeg: beat.facingDeg,
+              rightHand: toWorld(beat.rightHand),
+              leftHand: toWorld(beat.leftHand),
+              rightFoot: toWorld(beat.rightFoot),
+              leftFoot: toWorld(beat.leftFoot),
+              rightWrist: beat.rightWrist,
+              leftWrist: beat.leftWrist,
+              rightAnkle: beat.rightAnkle,
+              leftAnkle: beat.leftAnkle,
+              poleHints: beat.poleHints
+                ? Object.fromEntries(Object.entries(beat.poleHints).flatMap(([k, v]) => (v ? [[k, toWorld(v)]] : [])))
+                : undefined,
+              lookAt: lookAtWorld,
+              chestLookWeight: beat.chestLookWeight,
+              gripRightProp: beat.gripRightProp,
+              gripOffsetM: beat.gripOffsetM,
+              plantFeet: beat.plantFeet,
+              groundY: beat.groundY,
+            },
+            shot.respectAnatomy
+          );
+
+          const kf = writePose(loc, solved.pose, beat.label, beat.easing, beat.cadence, idx);
+          results.push({
+            actorId: beat.actorId,
+            keyframeId: kf.id,
+            time: kf.time,
+            createdKeyframe: loc.keyframe === null,
+            limbs: solved.limbs,
+          });
+        }
+
+        ctx.db.saveShot(args.shotId, shot);
+        return jsonResult({
+          ok: true,
+          shotId: args.shotId,
+          count: results.length,
+          beats: results,
         });
       }
     );

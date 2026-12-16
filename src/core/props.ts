@@ -15,11 +15,13 @@ export const PROP_LIBRARY: PropDef[] = [
 
   // Samurai & Feudal Japan
   { id: 'katana', name: 'Katana', category: 'Samurai', promptPhrase: 'wielding katana', hasSmear: true },
+  { id: 'bokken', name: 'Bokken (Wooden Sword)', category: 'Samurai', promptPhrase: 'wielding wooden bokken sparring sword', hasSmear: true },
   { id: 'wakizashi', name: 'Wakizashi (Short Sword)', category: 'Samurai', promptPhrase: 'wielding short wakizashi blade', hasSmear: true },
   { id: 'odachi', name: 'Odachi / Nodachi (Long Blade)', category: 'Samurai', promptPhrase: 'wielding extra-long two-handed odachi blade', hasSmear: true },
   { id: 'saya', name: 'Katana Scabbard (Saya)', category: 'Samurai', promptPhrase: 'gripping lacquered katana scabbard (saya)' },
   { id: 'naginata', name: 'Samurai Naginata (Polearm)', category: 'Samurai', promptPhrase: 'wielding long curved samurai naginata polearm', hasSmear: true },
   { id: 'yari', name: 'Samurai Yari (Spear)', category: 'Samurai', promptPhrase: 'wielding long samurai yari spear', hasSmear: true },
+  { id: 'bo_staff', name: 'Wooden Bo Staff', category: 'Samurai', promptPhrase: 'wielding traditional wooden bo staff', hasSmear: true },
   { id: 'kanabo', name: 'Spiked Iron Kanabo (War Club)', category: 'Samurai', promptPhrase: 'wielding heavy spiked iron kanabo war club', hasSmear: true },
   { id: 'yumi', name: 'Japanese Yumi (Longbow)', category: 'Samurai', promptPhrase: 'drawing tall asymmetric Japanese yumi longbow' },
   { id: 'kunai', name: 'Shinobi Kunai', category: 'Samurai', promptPhrase: 'holding throwing kunai', hasSmear: true },

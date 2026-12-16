@@ -3,13 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {z} from 'zod';
 import type {CallToolResult} from '@modelcontextprotocol/sdk/types.js';
-import {clipAtFrame,clipFrames,clipSchema,editAtMarker,layerContent,markerFrame,markerSchema,outputDimensions,sequenceSchema,splitClip,transitionSchema,type CutClip,type Sequence} from '../../src/core/sequence';
+import {anchors,clipAtFrame,clipFrames,clipName,clipSchema,clipTransformSchema,editAtMarker,layerBlends,layerContent,markerFrame,markerSchema,outputDimensions,sequenceSchema,splitClip,transitionSchema,type CutClip,type CutLayer,type Sequence} from '../../src/core/sequence';
 import {analyzeAudio,audioWindow} from '../../server/audioAnalysis';
 import {loadCut,saveCut,inspectClip,inspectAudio,renderSequence,sourcePath,storeMedia,storeVideo,withMixWindow} from '../../server/sequence';
 import {currentSeriesId,runInSeries} from '../../server/series';
 import type {McpToolModule} from '../registry';
 import {adjustmentFields} from '../../src/core/outputControls';
-import {busRoles,busSchema,cueSchema,cueProblem,newCue,trimCue,fadeCurve,crossfadeCues,stemRoles,type AudioCue} from '../../src/core/sequenceAudio';
+import {audioFxSchema,busRoles,busSchema,cueSchema,cueProblem,newCue,trimCue,fadeCurve,crossfadeCues,reverbPresets,stemRoles,type AudioCue} from '../../src/core/sequenceAudio';
 import type {AnimeFluxDB} from '../../server/db';
 import {startSequenceJob,getSequenceJob,listSequenceJobs,cancelSequenceJob,exportSettings} from '../../server/sequenceJobs';
 import {loudnessTarget,loudnessWindow,measureDelivery,measureEpisodeWindow} from '../../server/episodeLoudness';
@@ -22,7 +22,7 @@ import {rippleDelete} from '../../src/core/rippleEdit';
 import {listEpisodeCuts,createEpisodeCut,checkpointCut,listCheckpoints,restoreCheckpoint} from '../../server/sequence';
 import {captionDialogue,syncDialogueCaptions,layerFrames,frameRateInput,exactRate,splitSound} from '../../src/core/sequence';
 import {preflightEpisode} from '../../server/episodePreflight';
-import {reviewFrames} from '../../server/episodeRender';
+import {resolveLutPath,reviewFrames} from '../../server/episodeRender';
 import {inspectEncoder} from '../../server/episodeEncoder';
 import {deliverySchema,deliveryNames,deliveryCodec,youtubeVideoKbps,encoderMode,masteringSchema} from '../../src/core/delivery';
 import {prepareEpisode,assembleEpisode,assemblyOptions} from '../../server/episodeAssembly';
@@ -44,7 +44,7 @@ const alias=z.string().regex(/^[a-z][a-z0-9_]*$/i).optional().describe('Optional
 const before=id.optional().describe('Insert before this clip. Omit to place at the end.');
 const frame=z.number().int().nonnegative().describe('Zero-based frame on the sequence timeline at its current fps.');
 const markerRef=z.string().min(1).describe('Marker ID or add_marker.as alias from this batch.');
-const fields=clipSchema.pick({start:true,end:true,effect:true,twos:true,mute:true}).partial().extend(adjustmentFields);
+const fields=clipSchema.pick({start:true,end:true,effect:true,twos:true,mute:true,transform:true,speed:true,freezeStart:true,freezeEnd:true}).partial().extend(adjustmentFields);
 const cutOutput={
   ...sequenceSchema.shape,seriesId:z.string(),revision:z.number().int(),
   clips:z.array(clipSchema.extend({timelineStartFrame:z.number().int(),timelineEndFrame:z.number().int()})),
@@ -56,13 +56,14 @@ const mediaOutput={path:z.string(),duration:z.number(),audio:z.boolean(),channel
 const masterReading=z.object({integratedLufs:z.number().nullable(),truePeakDbtp:z.number().nullable(),loudnessRangeLu:z.number().nullable()});
 const interval=z.object({startSeconds:z.number(),endSeconds:z.number()});
 const meters={peakDbfs:z.number().nullable(),rmsDbfs:z.number().nullable()};
-const audioOutput={path:z.string(),hasAudio:z.boolean(),durationSeconds:z.number(),...interval.shape,nextStartSeconds:z.number().nullable(),
+const audioOutput={path:z.string(),hasAudio:z.boolean(),sampleRateHz:z.number().int(),maxFreqHz:z.number(),imageWidth:z.number().int().nullable(),durationSeconds:z.number(),...interval.shape,nextStartSeconds:z.number().nullable(),
   ...meters,channelCount:z.number().int(),channelLevels:z.array(z.object(meters)),levels:z.array(interval.extend({...meters,channels:z.array(z.object(meters)),frame:z.number().int().optional()})),speechIntervals:z.array(interval),
   attacks:z.array(z.object({seconds:z.number(),frame:z.number().int().optional(),peakDbfs:z.number(),riseDb:z.number()})).describe('Abrupt increases in sound energy. Candidate cut or effect markers; speech, music and effects can all produce attacks.'),
   speechDetector:z.string(),axes:z.string()};
 function audioResult(reading:Awaited<ReturnType<typeof analyzeAudio>>,extra:Record<string,unknown>={}) {
   const {image,...data}=reading;
-  const out=result({...data,...extra,speechDetector:'WebRTC VAD, aggressive, 30 ms frames',axes:'Time left to right; spectrum 0 Hz at bottom to 8 kHz at top.'});
+  const maxKhz=Number((reading.maxFreqHz/1000).toFixed(2));
+  const out=result({...data,...extra,speechDetector:'WebRTC VAD, aggressive, 30 ms frames',axes:`Time left to right; spectrum 0 Hz at bottom to ${maxKhz} kHz at top (${reading.sampleRateHz} Hz).`});
   if(image)out.content.push({type:'image',mimeType:'image/png',data:image});
   return out;
 }
@@ -75,15 +76,18 @@ const op=z.discriminatedUnion('op',[
   z.object({op:z.literal('replace_voice_take'),cue:z.string(),trackId:z.string().describe('New dialogue track from this series.'),
     fitSlot:z.boolean().optional().describe('Keep the exact existing slot length using pitch-preserving time stretch, between 0.5× and 2×. Omit for the recorded length.')}).strict(),
   z.object({op:z.literal('add_audio'),...cueSchema.omit({id:true,sourceDuration:true}).partial().shape,
-    path:cueSchema.shape.path,role:cueSchema.shape.role,as:alias,atMarker:markerRef.optional()}).strict(),
+    path:cueSchema.shape.path,role:cueSchema.shape.role,fx:audioFxSchema.optional(),panPoints:cueSchema.shape.panPoints,as:alias,atMarker:markerRef.optional()}).strict()
+    .describe(`Place a dialogue, music or sfx cue on the timeline. Supports optional per-cue DSP fx (gate, EQ, de-esser, compressor, reverb presets: ${reverbPresets.join(', ')}), gainPoints volume automation, and panPoints stereo pan keyframes (-1 left to +1 right).`),
   z.object({op:z.literal('update_audio'),cue:z.string(),...cueSchema.omit({id:true,sourceDuration:true}).partial().shape,
-    atMarker:markerRef.optional()}).strict(),
+    fx:audioFxSchema.optional(),panPoints:cueSchema.shape.panPoints,atMarker:markerRef.optional()}).strict()
+    .describe(`Update an audio cue's timing, trims, fades, mix, per-cue DSP fx (gate, EQ, de-esser, compressor, reverb presets: ${reverbPresets.join(', ')}), gainPoints volume keyframes, or panPoints stereo pan keyframes (-1 left to +1 right).`),
   z.object({op:z.literal('remove_audio'),cue:z.string()}).strict(),
   z.object({op:z.literal('split_audio'),cue:z.string(),at:z.number().nonnegative().optional().describe('Absolute timeline seconds. Use at or atMarker.'),
     atMarker:markerRef.optional(),rightAs:alias}).strict(),
   z.object({op:z.literal('trim_audio'),cue:z.string(),from:z.number().nonnegative(),to:z.number().positive()}).strict()
-    .describe('Keep the cue-relative [from,to) seconds at their existing timeline position, preserving fades, volume automation and loop phase.'),
-  z.object({op:z.literal('set_bus'),role:z.enum(busRoles),...busSchema.shape}).strict(),
+    .describe('Keep the cue-relative [from,to) seconds at their existing timeline position, preserving fades, volume and stereo pan automation, DSP fx and loop phase.'),
+  z.object({op:z.literal('set_bus'),role:z.enum(busRoles),...busSchema.shape,fx:audioFxSchema.optional()}).strict()
+    .describe(`Configure an audio bus (production, dialogue, music, sfx): gainDb, balance, mute, solo, and bus-wide DSP fx (gate, EQ, de-esser, compressor, reverb presets: ${reverbPresets.join(', ')}).`),
   z.object({op:z.literal('add_shot_audio'),trackId:z.string(),at:z.number().nonnegative().optional(),
     atMarker:markerRef.optional(),as:alias}).strict(),
   z.object({op:z.literal('add'),path:z.string(),as:alias,before, ...fields.shape}).strict(),
@@ -97,8 +101,20 @@ const op=z.discriminatedUnion('op',[
   z.object({op:z.literal('remove'),clip:id}).strict(),
   z.object({op:z.literal('ripple_delete'),startFrame:frame,endFrame:z.number().int().positive()}).strict()
     .describe('Remove [startFrame,endFrame) and close the gap across picture, sound, titles, overlays, captions and markers.'),
-  z.object({op:z.literal('set_transition'),clip:id,transition:transitionSchema.nullable().describe('Entrance transition on this clip. Null restores a hard cut.')}).strict(),
+  z.object({op:z.literal('set_transition'),clip:id,transition:transitionSchema.nullable().describe('Entrance transition on this clip (dissolve, wipe, fade, dip_to_white). Null restores a hard cut.')}).strict(),
+  z.object({op:z.literal('set_transform'),clip:id,transform:clipTransformSchema.nullable().describe('Clip reframe or Ken Burns camera move. Null clears transform.')}).strict(),
+  z.object({op:z.literal('set_speed'),clip:id,speed:z.number().min(0.25).max(4).describe('Playback speed multiplier (0.25x to 4x; 1 is normal).'),
+    freezeStart:z.number().nonnegative().max(15).optional().describe('Optional seconds to hold the first frame.'),
+    freezeEnd:z.number().nonnegative().max(15).optional().describe('Optional seconds to hold the last frame.')}).strict(),
   z.object({op:z.literal('add_layer'),content:layerContent,as:alias}).strict(),
+  z.object({op:z.literal('update_layer'),layer:z.string().describe('Layer ID or alias.'),
+    hidden:z.boolean().optional().describe('Hide or show this layer without deleting it.'),
+    start:z.number().nonnegative().optional(),end:z.number().positive().optional(),
+    anchor:z.enum(anchors).optional(),fadeIn:z.number().nonnegative().max(10).optional(),fadeOut:z.number().nonnegative().max(10).optional(),
+    text:z.string().trim().min(1).max(4000).optional(),color:z.string().regex(/^#[a-f\d]{6}$/i).optional(),size:z.number().min(.02).max(.18).optional(),
+    path:z.string().min(1).optional(),scale:z.number().min(.02).max(1).optional(),opacity:z.number().min(0).max(1).optional(),
+    blend:z.enum(layerBlends).optional(),sourceStart:z.number().nonnegative().optional(),loop:z.boolean().optional()}).strict()
+    .describe('Update properties on an existing layer (including hidden visibility, timing, anchor, fades, text, or overlay styling).'),
   z.object({op:z.literal('replace_layer'),layer:z.string(),content:layerContent}).strict(),
   z.object({op:z.literal('remove_layer'),layer:z.string()}).strict(),
   z.object({op:z.literal('move_layer'),layer:z.string(),before:z.string().optional().describe('Layer ID or alias. Omit to put on top.')}).strict(),
@@ -224,15 +240,44 @@ async function edit(seq:Sequence,operations:z.infer<typeof op>[],db:AnimeFluxDB)
           const ids=operation.cues?.map(ref=>{const c=seq.audioCues[cueIndex(ref)];if(c.role!=='dialogue')throw Error('Choose a dialogue cue to caption.');return c.id;});
           seq.layers=captionDialogue(seq,ids?new Set(ids):undefined).layers;break;
         }
-        case 'settings': {const {op:_,fps,...settings}=operation;Object.assign(seq,settings);if(fps)seq.fps=exactRate(fps);break;}
+        case 'settings': {
+          const {op:_,fps,...settings}=operation;
+          if(settings.lutPath)await resolveLutPath(settings.lutPath);
+          Object.assign(seq,settings);if(fps)seq.fps=exactRate(fps);break;
+        }
         case 'set_transition': {
           const clip=seq.clips[locate(operation.clip)];
           if(operation.transition)clip.transition=operation.transition;else delete clip.transition;
           break;
         }
+        case 'set_transform': {
+          const clip=seq.clips[locate(operation.clip)];
+          if(operation.transform)clip.transform=operation.transform;else delete clip.transform;
+          break;
+        }
+        case 'set_speed': {
+          const clip=seq.clips[locate(operation.clip)];
+          if(operation.speed===1)delete clip.speed;else clip.speed=operation.speed;
+          if(operation.freezeStart!==undefined){if(operation.freezeStart===0)delete clip.freezeStart;else clip.freezeStart=operation.freezeStart;}
+          if(operation.freezeEnd!==undefined){if(operation.freezeEnd===0)delete clip.freezeEnd;else clip.freezeEnd=operation.freezeEnd;}
+          break;
+        }
+        case 'update_layer': {
+          const i=layerIndex(operation.layer),existing=seq.layers[i];
+          const {op:_,layer:__,...patch}=operation;
+          const merged:Record<string,unknown>={...existing,...patch};
+          delete merged.id;
+          if(merged.hidden===false)delete merged.hidden;
+          const validated=layerContent.parse(merged);
+          if((validated.kind==='image' || validated.kind==='video') && validated.path!==(existing.kind==='image' || existing.kind==='video'?existing.path:undefined)){
+            await sourcePath(validated.path,validated.kind);
+          }
+          seq.layers[i]={...validated,id:existing.id};
+          break;
+        }
         case 'add_layer':
         case 'replace_layer': {
-          if(operation.content.kind==='image')await sourcePath(operation.content.path,'image');
+          if(operation.content.kind==='image' || operation.content.kind==='video')await sourcePath(operation.content.path,operation.content.kind);
           if(operation.op==='replace_layer'){
             const i=layerIndex(operation.layer);seq.layers[i]={...operation.content,id:seq.layers[i].id};
           }else{
@@ -258,12 +303,14 @@ async function edit(seq:Sequence,operations:z.infer<typeof op>[],db:AnimeFluxDB)
         }
         case 'add': {
           const {op:_,path,as,before,...patch}=operation;
+          if(patch.lutPath)await resolveLutPath(patch.lutPath);
           const duration=await durationOf(path,'video');
           const clip:CutClip={id:randomUUID(),path,duration,start:0,end:duration,effect:'none',mute:false,twos:false,...patch};
           check(clip);seq.clips.splice(before?locate(before):seq.clips.length,0,clip);remember(as,clip);break;
         }
         case 'update': {
           const {op:_,clip:ref,...patch}=operation;
+          if(patch.lutPath)await resolveLutPath(patch.lutPath);
           const clip=seq.clips[locate(ref)];Object.assign(clip,patch);if(patch.effect!==undefined)delete clip.impactFrames;check(clip);break;
         }
         case 'move': {
@@ -379,7 +426,7 @@ export const sequenceModule:McpToolModule={
         const saved=loadCut(db.raw,cutId),s=saved.sequence;if(saved.revision!==revision)throw Error('Stale revision. Read the episode overview.');
         const {image,...grid}=await reviewFrames(s,frames);
         const out=result({revision,...grid,frames:frames.map(frame=>({frame,seconds:frame/s.fps,clipId:clipAtFrame(s,frame)?.clip.id,
-          layerIds:s.layers.filter(l=>{const range=layerFrames(l,s.fps);return range.start<=frame && frame<range.end;}).map(l=>l.id),
+          layerIds:s.layers.filter(l=>{if(l.hidden)return false;const range=layerFrames(l,s.fps);return range.start<=frame && frame<range.end;}).map(l=>l.id),
           cueIds:s.audioCues.filter(c=>frame/s.fps>=c.at && frame/s.fps<c.at+c.length).map(c=>c.id)}))});
         out.content.push({type:'image',mimeType:'image/jpeg',data:image});return out;
       });
@@ -493,10 +540,80 @@ export const sequenceModule:McpToolModule={
           {...snapshot(seriesId,next.revision,saved.sequence),aliases});
       });
     };
-    server.registerTool('edit_episode_timeline',{description:'Apply an atomic batch to an episode. Returns only revision, count and alias IDs. Use get_episode_range to review. Supports add_audio, add_shot_audio, replace_voice_take, caption_dialogue, set_bus, ducking under settings, and all picture editing operations.',
+    const layerKindEnum=z.enum(['title','subtitle','image','video']);
+    const layerLabel=(l:CutLayer)=>l.kind==='image' || l.kind==='video'?clipName(l.path):l.text.slice(0,160);
+    const layerVisibilityReport=(sequenceId:string|undefined,revision:number,seq:Sequence)=>{
+      const layers=seq.layers.map(l=>({
+        id:l.id,kind:l.kind,label:layerLabel(l),
+        startSeconds:Number(l.start.toFixed(4)),endSeconds:Number(l.end.toFixed(4)),
+        hidden:!!l.hidden,
+      }));
+      const hiddenCount=layers.filter(l=>l.hidden).length;
+      return {sequenceId:sequenceId ?? null,revision,totalLayers:layers.length,visibleCount:layers.length-hiddenCount,hiddenCount,layers};
+    };
+    server.registerTool('list_sequence_layers',{
+      description:'List all title, subtitle, image, and video overlay layers in a sequence with their visibility (hidden), kind, label, and 4-decimal start/end timestamps.',
+      inputSchema:{sequenceId:z.string().uuid().optional().describe('Named episode cut ID. Omit to inspect the original series timeline.')},
+      annotations:read,
+    },async({sequenceId})=>{
+      const saved=loadCut(db.raw,sequenceId);
+      return result(layerVisibilityReport(sequenceId,saved.revision,saved.sequence));
+    });
+    server.registerTool('set_sequence_layer_visibility',{
+      description:'Non-destructively hide, show, solo, or reset visibility on sequence layers (titles, subtitles, image overlays, video overlays) without deleting them. Hidden layers are skipped during live monitor playback and FFmpeg preview/export renders.',
+      inputSchema:{
+        sequenceId:z.string().uuid().optional().describe('Named episode cut ID. Omit to update the original series timeline.'),
+        revision:rev.optional().describe('Optional saved revision guard.'),
+        hideLayerIds:z.array(z.string().min(1)).optional().describe('Layer IDs to hide.'),
+        showLayerIds:z.array(z.string().min(1)).optional().describe('Layer IDs to show.'),
+        onlyLayerIds:z.array(z.string().min(1)).optional().describe('Solo these layer IDs (show matching, hide all others).'),
+        hideKinds:z.array(layerKindEnum).optional().describe('Layer kinds to hide (title, subtitle, image, video).'),
+        showKinds:z.array(layerKindEnum).optional().describe('Layer kinds to show (title, subtitle, image, video).'),
+        onlyKinds:z.array(layerKindEnum).optional().describe('Solo these layer kinds (show matching, hide all others).'),
+        reset:z.boolean().optional().describe('When true, unhide all layers before applying any other visibility filters.'),
+      },
+    },async({sequenceId,revision,hideLayerIds,showLayerIds,onlyLayerIds,hideKinds,showKinds,onlyKinds,reset})=>{
+      const seriesId=currentSeriesId(db.raw);
+      return runInSeries(seriesId,async()=>{
+        const saved=loadCut(db.raw,sequenceId);
+        if(revision!==undefined && saved.revision!==revision)throw Error('Stale revision. Read list_sequence_layers before updating visibility.');
+        const seq=saved.sequence;
+        const knownIds=new Set(seq.layers.map(l=>l.id));
+        for(const ref of [...(onlyLayerIds ?? []),...(hideLayerIds ?? []),...(showLayerIds ?? [])]){
+          if(!knownIds.has(ref))throw Error('Unknown layer: '+ref);
+        }
+        const onlyIdSet=onlyLayerIds?new Set(onlyLayerIds):null;
+        const onlyKindSet=onlyKinds?new Set(onlyKinds):null;
+        const hideKindSet=hideKinds?new Set(hideKinds):null;
+        const showKindSet=showKinds?new Set(showKinds):null;
+        const hideIdSet=hideLayerIds?new Set(hideLayerIds):null;
+        const showIdSet=showLayerIds?new Set(showLayerIds):null;
+        const soloActive=onlyIdSet!==null || onlyKindSet!==null;
+        let changed=false;
+        const layers=seq.layers.map(l=>{
+          let nextHidden=!!l.hidden;
+          if(reset)nextHidden=false;
+          if(soloActive)nextHidden=!((onlyIdSet?.has(l.id) ?? false) || (onlyKindSet?.has(l.kind) ?? false));
+          if(hideKindSet?.has(l.kind))nextHidden=true;
+          if(showKindSet?.has(l.kind))nextHidden=false;
+          if(hideIdSet?.has(l.id))nextHidden=true;
+          if(showIdSet?.has(l.id))nextHidden=false;
+          if(nextHidden!==!!l.hidden)changed=true;
+          if(nextHidden)return l.hidden?l:{...l,hidden:true};
+          if(!l.hidden)return l;
+          const copy={...l};
+          delete copy.hidden;
+          return copy;
+        });
+        const nextSeq=changed?{...seq,layers}:seq;
+        const next=changed?saveCut(db.raw,saved.revision,nextSeq,sequenceId):{revision:saved.revision};
+        return result(layerVisibilityReport(sequenceId,next.revision,nextSeq));
+      });
+    });
+    server.registerTool('edit_episode_timeline',{description:`Apply an atomic batch to an episode. Returns only revision, count and alias IDs. Use get_episode_range to review. Supports add_audio, update_audio (with per-cue DSP fx: gate, EQ, de-esser, compressor, reverb presets [${reverbPresets.join(', ')}], gainPoints and panPoints stereo pan automation), add_shot_audio, replace_voice_take, caption_dialogue, set_bus (with per-bus DSP fx), ducking under settings, update_layer (including hidden visibility), and all picture editing operations.`,
       inputSchema:{cutId,revision:rev,operations:z.array(op).min(1)}},async({cutId,revision,operations})=>applyEdits(cutId,revision,operations,true));
     server.registerTool('edit_video_sequence',{
-      description:'Apply ordered edits atomically using IDs or batch aliases. Use settings for master brightness, contrast, saturation, gainDb, balance, resolution or channelMode. Use update for clip grading and audio. Clip trims use source seconds; layers use sequence seconds [start,end), bottom to top. Supports transitions, markers, cuts and effects. Read the latest revision on conflict.',
+      description:`Apply ordered edits atomically using IDs or batch aliases. Use settings for master brightness, contrast, saturation, gainDb, balance, resolution or channelMode. Use update for clip grading and audio, add_audio/update_audio for cues with per-cue DSP fx (gate, EQ, de-esser, compressor, reverb presets: ${reverbPresets.join(', ')}) and gainPoints/panPoints automation, and set_bus for per-bus mix and DSP fx. Clip trims use source seconds; layers use sequence seconds [start,end), bottom to top. Supports transitions, markers, cuts and effects. Read the latest revision on conflict.`,
       inputSchema:{cutId,revision:rev,operations:z.array(op).min(1)},outputSchema:{...cutOutput,aliases:z.record(z.string(),z.string())},
     },async({cutId,revision,operations})=>applyEdits(cutId,revision,operations,false));
     server.registerTool('start_sequence_export',{
@@ -544,14 +661,14 @@ export const sequenceModule:McpToolModule={
         return result({jobId,revision:job.revision,stem:job.settings.stem ?? 'mix',...await measureDelivery(job.path,target)});
       });
     server.registerTool('analyze_sequence_audio',{
-      description:'Measure the saved sequence mix directly over a timeline window, including trims, mutes, clip and master gain, balance and mono/stereo output. Returns per-channel peak and RMS dBFS for each sequence frame, likely speech, and an optional waveform/spectrogram. Stereo arrays are ordered left, right. No video export is needed.',
+      description:'Measure the saved sequence mix directly over a timeline window, including trims, mutes, clip and master gain, balance, per-cue and per-bus DSP fx, stereo pan automation, and mono/stereo output. Returns per-channel peak and RMS dBFS for each sequence frame, likely speech, and an optional waveform/spectrogram. Stereo arrays are ordered left, right. No video export is needed.',
       inputSchema:{cutId,revision:rev,...audioWindow.omit({path:true}).shape,stem:z.enum(stemRoles).optional().describe('Measure one bus or the music_effects dub bed. Saved mute, solo, ducking and gain apply.'),includeImage:z.boolean().default(true)},annotations:read,
       outputSchema:{...audioOutput,revision:z.number().int(),seriesId:z.string()},
-    },async({cutId,revision,startSeconds,windowSeconds,includeImage,stem})=>{
+    },async({cutId,revision,startSeconds,windowSeconds,maxFreqHz,width,includeImage,stem})=>{
       const saved=loadCut(db.raw,cutId),seriesId=currentSeriesId(db.raw);
       if(saved.revision!==revision)throw Error('Stale revision. Read get_video_sequence before analyzing.');
       return withMixWindow(saved.sequence,startSeconds,windowSeconds,async(file,duration)=>{
-        const data=await analyzeAudio({path:'sequence:'+seriesId,startSeconds,windowSeconds},includeImage,saved.sequence.fps,{file,duration});
+        const data=await analyzeAudio({path:'sequence:'+seriesId,startSeconds,windowSeconds,maxFreqHz,width},includeImage,saved.sequence.fps,{file,duration});
         return audioResult(data,{revision,seriesId});
       },stem);
     });

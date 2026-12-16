@@ -17,11 +17,13 @@ import {
 const propIdSchema = z.enum([
   'none',
   'katana',
+  'bokken',
   'wakizashi',
   'odachi',
   'saya',
   'naginata',
   'yari',
+  'bo_staff',
   'kanabo',
   'yumi',
   'shuriken',
@@ -67,7 +69,7 @@ export const actorsModule: McpToolModule = {
       {
         title: 'List Prop Library',
         description:
-          'List all swappable 3D anime blocking hand props (swords: katana, wakizashi, odachi, greatsword, longsword, scimitar, rapier, energy_saber, dagger, kunai; firearms: pistol, revolver, smg, rifle, sniper_rifle, shotgun, raygun; tech: phone, flip_phone, scanner, datapad, scouter, visor, binoculars; everyday & magic).',
+          'List all swappable 3D anime blocking hand props (samurai & swords: katana, bokken, wakizashi, odachi, bo_staff, greatsword, longsword, scimitar, rapier, energy_saber, dagger, kunai; firearms: pistol, revolver, smg, rifle, sniper_rifle, shotgun, raygun; tech: phone, flip_phone, scanner, datapad, scouter, visor, binoculars; everyday & magic).',
         inputSchema: {},
       },
       async () => jsonResult({ count: PROP_LIBRARY.length, props: PROP_LIBRARY })

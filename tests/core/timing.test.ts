@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEasing, clonePose, evaluatePoseAtTime, quantizeAnimeTime } from '../../src/core/timing.ts';
-import { BONE_LIST, type AnimeCadence, type EasingType, type Keyframe, type PoseData, type Vec3 } from '../../src/core/types.ts';
+import { effectiveShotCadence, evaluateActorPose, shotPoseTime } from '../../src/core/playback.ts';
+import { BONE_LIST, type AnimeCadence, type EasingType, type Keyframe, type PoseData, type ShotState, type Vec3 } from '../../src/core/types.ts';
 
 const EASINGS: EasingType[] = ['linear', 'snapOut', 'overshoot', 'easeIn', 'easeInOut', 'hold'];
 
@@ -129,4 +130,77 @@ test('evaluated poses do not share arrays with the keyframes they came from', ()
   const result = evaluatePoseAtTime(keys, 0, 24, 1, false);
   result.rootPos[0] = 123;
   assert.equal(keys[0].pose.rootPos[0], 4);
+});
+
+test('quantize supports on 3s and on 4s anime cadences', () => {
+  const on3s: AnimeCadence = 3;
+  assert.equal(quantizeAnimeTime(2 / 24, 24, on3s), 0);
+  assert.equal(quantizeAnimeTime(3 / 24, 24, on3s), 3 / 24);
+  assert.equal(quantizeAnimeTime(5 / 24, 24, on3s), 3 / 24);
+
+  const on4s: AnimeCadence = 4;
+  assert.equal(quantizeAnimeTime(3 / 24, 24, on4s), 0);
+  assert.equal(quantizeAnimeTime(4 / 24, 24, on4s), 4 / 24);
+  assert.equal(quantizeAnimeTime(7 / 24, 24, on4s), 4 / 24);
+  assert.equal(quantizeAnimeTime(8 / 24, 24, on4s), 8 / 24);
+});
+
+test('per-beat variable cadence overrides shot cadence in stepped mode (1s, 2s, 3s, 4s)', () => {
+  const keys: Keyframe[] = [
+    { ...key('a', 0, 0, 'linear'), cadence: 4 }, // 0..1s on 4s (6 drawings/s at 24fps)
+    { ...key('b', 1, 24, 'linear'), cadence: 1 }, // 1..2s on 1s (24 drawings/s at 24fps)
+    { ...key('c', 2, 48, 'linear') }, // 2..3s inherits shot cadence (2s = 12 drawings/s)
+    key('d', 3, 72, 'linear'),
+  ];
+
+  // Segment 0..1s on 4s: frames 0, 1, 2, 3 all hold x=0; frame 4 steps to x=4
+  assert.equal(rootX(evaluatePoseAtTime(keys, 0 / 24, 24, 2, true)), 0);
+  assert.equal(rootX(evaluatePoseAtTime(keys, 3 / 24, 24, 2, true)), 0);
+  assert.ok(Math.abs(rootX(evaluatePoseAtTime(keys, 4 / 24, 24, 2, true)) - 4) < 1e-6);
+
+  // Segment 1..2s on 1s: every single 1/24s frame advances by 1
+  assert.ok(Math.abs(rootX(evaluatePoseAtTime(keys, 1 + 1 / 24, 24, 2, true)) - 25) < 1e-6);
+  assert.ok(Math.abs(rootX(evaluatePoseAtTime(keys, 1 + 2 / 24, 24, 2, true)) - 26) < 1e-6);
+  assert.ok(Math.abs(rootX(evaluatePoseAtTime(keys, 1 + 3 / 24, 24, 2, true)) - 27) < 1e-6);
+
+  // Segment 2..3s inherits shot cadence = 2: frame 1 holds frame 0 (x=48), frame 2 steps to x=50
+  assert.ok(Math.abs(rootX(evaluatePoseAtTime(keys, 2 + 1 / 24, 24, 2, true)) - 48) < 1e-6);
+  assert.ok(Math.abs(rootX(evaluatePoseAtTime(keys, 2 + 2 / 24, 24, 2, true)) - 50) < 1e-6);
+
+  // Smooth mode (stepped = false) ignores per-beat cadence
+  assert.ok(Math.abs(rootX(evaluatePoseAtTime(keys, 0.1, 24, 2, false)) - 2.4) < 1e-6);
+});
+
+test('playback helpers preserve fine per-beat cadence when shot cadence is coarser', () => {
+  const actor = {
+    character: {
+      id: 'hero',
+      name: 'Hero',
+      proportion: 'shonen' as const,
+      hairStyle: 'spiky' as const,
+      showCloak: false,
+      showKatana: true,
+      palette: { skin: '#fff', hair: '#000', outfitPrimary: '#111', outfitSecondary: '#222', accent: '#f00' },
+    },
+    keyframes: [
+      { ...key('k1', 0, 0, 'linear'), cadence: 1 as AnimeCadence },
+      { ...key('k2', 1, 24, 'linear') },
+      { ...key('k3', 2, 48, 'linear') },
+    ],
+  };
+  const shot = {
+    fps: 24,
+    cadence: 2 as AnimeCadence,
+    playbackMode: 'stepped' as const,
+    fxMacros: [],
+    actors: [actor],
+  } as unknown as ShotState;
+
+  assert.equal(effectiveShotCadence(shot), 1);
+  // At 1/24s (beat with cadence: 1), poseTime preserves 1/24s and rootX advances to 1
+  const pt1 = shotPoseTime(shot, 1 / 24);
+  assert.ok(Math.abs(rootX(evaluateActorPose(shot, actor, pt1)) - 1) < 1e-6);
+  // At 1 + 1/24s (beat with no override -> shot cadence 2), holds 24 until 1 + 2/24s
+  const pt2 = shotPoseTime(shot, 1 + 1 / 24);
+  assert.ok(Math.abs(rootX(evaluateActorPose(shot, actor, pt2)) - 24) < 1e-6);
 });

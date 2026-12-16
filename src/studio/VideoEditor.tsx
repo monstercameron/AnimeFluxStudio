@@ -5,6 +5,7 @@ import {currentSeriesId,trpc} from '../core/sqliteClient';
 import {Workspace} from './Workspace';
 import './videoEditor.css';
 import {CutAudioScopes} from './CutAudioScopes';
+import {CutVideoScopes} from './CutVideoScopes';
 import {ReviewVideo} from './ReviewVideo';
 import {rippleDelete} from '../core/rippleEdit';
 import {CutLayers} from './CutLayers';
@@ -21,7 +22,7 @@ import {CutReviewNotes} from './CutReviewNotes';
 import {episodeReviewPath} from '../core/reviewLink';
 import {PicturePlaceholder,ReplacePicture} from './CutPictureSlots';
 import {stemRoles,stemNames,type StemRole} from '../core/sequenceAudio';
-import {LayOutEpisode,useSceneBin,type BinVideo,type EpisodePlan} from './CutScenes';
+import {LayOutEpisode,useSceneBin,type BinClipItem,type BinVideo,type EpisodePlan} from './CutScenes';
 import {transitionNames} from '../core/sequence';
 import {createClientLogger} from '../core/clientLog';
 import {currentRoute,href as pageHref,navigate,onRouteChange} from './router';
@@ -380,11 +381,24 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
     }
     window.addEventListener('keydown',shortcut);return ()=>window.removeEventListener('keydown',shortcut);
   },[locked,seq,selected,sequenceFrame,canMark,total]);
-  const sourceRow=(p:string)=><div key={p} className={p===previewPath?'active':''}>
-    <button className="cut-source" draggable={!locked} onDragStart={e=>{e.dataTransfer.setData(binType,p);e.dataTransfer.effectAllowed='copy';}} onDragEnd={()=>setInsertAt(null)}
-      title={'Drag to the timeline · '+p} onClick={()=>{setSourceOnly(true);setTransport({frame:liveFrame,playing:false});setSelected('');setSource(p);setOutput(null);setCursor(0);}}><Film size={16}/><span>{clipName(p)}</span></button>
-    <button className="cut-plus" aria-label={'Add '+clipName(p)+' to timeline'} onClick={()=>add(p)}><Plus size={15}/></button>
-  </div>;
+  const sourceRow=(item:BinClipItem)=>{
+    const p=item.path;
+    const addLabel=item.badge?`${item.label} ${item.badge}`:item.label;
+    return <div key={p} className={p===previewPath?'active':''}>
+      <button className="cut-source" draggable={!locked} onDragStart={e=>{e.dataTransfer.setData(binType,p);e.dataTransfer.effectAllowed='copy';}} onDragEnd={()=>setInsertAt(null)}
+        title={`${item.summary} · Drag to the timeline · ${p}`} onClick={()=>{setSourceOnly(true);setTransport({frame:liveFrame,playing:false});setSelected('');setSource(p);setOutput(null);setCursor(0);}}>
+        <Film size={16}/>
+        <span className="cut-source-body">
+          <span className="cut-source-head">
+            <span className="cut-source-name">{item.label}</span>
+            {item.badge && <em className="cut-source-badge">{item.badge}</em>}
+          </span>
+          {item.meta && <small className="cut-source-meta">{item.meta}</small>}
+        </span>
+      </button>
+      <button className="cut-plus" aria-label={'Add '+addLabel+' to timeline'} onClick={()=>add(p)}><Plus size={15}/></button>
+    </div>;
+  };
   return <Workspace title="editor" actions={<div className="cut-actions">
     <select aria-label="Episode cut" value={cutId ?? ''} disabled={locked} onFocus={()=>void trpc.listEpisodeCuts.query().then(setCuts).catch(e=>setError(message(e)))}
       onChange={e=>{const id=e.target.value;navigate(id?'editor?cut='+encodeURIComponent(id):'editor');}}>
@@ -423,9 +437,9 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
             const files=Array.from(e.target.files || []);e.target.value='';importAt(files);
           }}/>
           <div className="cut-sources">{bin.groups.map(g=><div key={g.key} className="cut-scene-group" role="group" aria-label={g.title}>
-              <h3>{g.title}{g.place && <small>{g.place}</small>}</h3>{g.paths.map(sourceRow)}</div>)}
-            {bin.groups.length>0 && bin.rest.length>0 && <h3 className="cut-scene-other">Other media</h3>}
-            {bin.rest.map(sourceRow)}</div>
+              <h3>{g.title}{g.place && <small>{g.place}</small>}</h3>{g.items.map(sourceRow)}</div>)}
+            {bin.groups.length>0 && bin.restItems.length>0 && <h3 className="cut-scene-other">Other media</h3>}
+            {bin.restItems.map(sourceRow)}</div>
           <LayOutEpisode episodes={bin.episodes} inCut={new Set(seq.clips.map(c=>c.path))} disabled={locked} onLayOut={layOut}/>
           <PicturePlaceholder fps={seq.fps} add={(frames,label)=>void run('Preparing timed picture…',async()=>{
             const hold=await trpc.createPicturePlaceholder.mutate({fps:seq.fps,frames,label});
@@ -435,7 +449,7 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
           <a className="bible-link" href={pageHref('gallery')}>Open Gallery</a>
         </section>
         <section className="cut-monitor"><header><h2>{live?'Timeline preview':output?(output.preview?'Rendered preview':'Exported sequence'):'Source monitor'}</h2>
-          <small>{output?(output.fps?output.ratio+' · '+rateLabel(output.fps)+' fps':output.name):live?seq.ratio+' · '+rateLabel(seq.fps)+' fps':previewPath?clipName(previewPath):''}</small></header>
+          <small>{output?(output.fps?output.ratio+' · '+rateLabel(output.fps)+' fps':output.name):live?seq.ratio+' · '+rateLabel(seq.fps)+' fps':previewPath?(bin.byPath.get(previewPath)?.summary ?? clipName(previewPath)):''}</small></header>
           <div className={live?'cut-live-monitor':'cut-screen'}>
             {live?<TimelineMonitor seq={seq} transport={transport} onFrame={followFrame} onStop={()=>setTransport({frame:frameRef.current,playing:false})} onError={setError}/>:
             output?<ReviewVideo key={output.url} ref={player} src={output.url} path={decodeURIComponent(output.url.slice(1))} failed={setError} controls playsInline onTimeUpdate={e=>setProgramTime(e.currentTarget.currentTime)}/>:previewPath?
@@ -595,6 +609,10 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
         markers={markers.filter(m=>output?output.linked && m.frame>=output.startFrame && m.frame<output.startFrame+output.frames:clip && m.frame>=firstFrame(index) && m.frame<firstFrame(index)+frames[index]).map(m=>({
           id:m.id,label:m.label,time:output?(m.frame-output.startFrame)/seq.fps:clip!.start+(m.frame-firstFrame(index))/seq.fps
         }))}
+        mark={canMark?n=>addMarker(output?outputFrame(n):firstFrame(index)+Math.min(frames[index]-1,Math.max(0,Math.round((n-clip!.start)*seq.fps)))):undefined}
+        seek={n=>{if(output && player.current){player.current.pause();player.current.currentTime=n;setProgramTime(n);}else seek(n);}}/>}
+      {(output || previewPath) && <CutVideoScopes key={'vs:'+(output?.url ?? previewPath)} path={output?decodeURIComponent(output.url.slice(1)):previewPath}
+        cursor={output?programTime:cursor}
         mark={canMark?n=>addMarker(output?outputFrame(n):firstFrame(index)+Math.min(frames[index]-1,Math.max(0,Math.round((n-clip!.start)*seq.fps)))):undefined}
         seek={n=>{if(output && player.current){player.current.pause();player.current.currentTime=n;setProgramTime(n);}else seek(n);}}/>}
     </fieldset>

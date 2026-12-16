@@ -8,7 +8,7 @@ export async function preflightEpisode(s:Sequence) {
   const files=new Map<string,'video'|'audio'|'image'>(),durations=new Map<string,number>();
   for(const c of s.clips)files.set(c.path,'video');
   for(const c of s.audioCues)files.set(c.path,'audio');
-  for(const l of s.layers)if(l.kind==='image')files.set(l.path,'image');
+  for(const l of s.layers)if(l.kind==='image' || l.kind==='video')files.set(l.path,l.kind);
   const queue=[...files];
   async function inspect(){
     for(let entry=queue.pop();entry;entry=queue.pop()){

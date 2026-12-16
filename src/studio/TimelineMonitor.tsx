@@ -46,7 +46,7 @@ class TimelinePlayer {
     canvas.width=w/2;canvas.height=h/2;
     this.ctx=canvas.getContext('2d')!;
     this.total=seq.clips.reduce((n,c)=>n+clipFrames(c,seq.fps),0);
-    for(const l of seq.layers)if(l.kind==='image' && !this.images.has(l.path)){
+    for(const l of seq.layers)if(!l.hidden && l.kind==='image' && !this.images.has(l.path)){
       const image=new Image(),still=document.createElement('canvas');this.images.set(l.path,still);
       still.width=0;
       image.onload=()=>{still.width=image.naturalWidth;still.height=image.naturalHeight;still.getContext('2d')!.drawImage(image,0,0);this.schedule();};
@@ -240,19 +240,30 @@ class TimelinePlayer {
     }
     ctx.drawImage(picture,0,0);ctx.restore();
     for(const layer of this.seq.layers){
+      if(layer.hidden)continue;
       const range=layerFrames(layer,this.seq.fps);
       if(this.frame<range.start || this.frame>=range.end)continue;
       const anchor=layerAnchor(layer),left=anchor.endsWith('left'),right=anchor.endsWith('right'),top=anchor.startsWith('top'),bottom=anchor.startsWith('bottom');
       ctx.save();
+      const layerSec=(this.frame-range.start)/this.seq.fps,layerDur=Math.max(1/this.seq.fps,(range.end-range.start)/this.seq.fps);
+      const fadeInAlpha=layer.fadeIn && layer.fadeIn>0?Math.min(1,Math.max(0,layerSec/layer.fadeIn)):1;
+      const fadeOutAlpha=layer.fadeOut && layer.fadeOut>0?Math.min(1,Math.max(0,(layerDur-layerSec)/layer.fadeOut)):1;
+      const fadeAlpha=Math.min(fadeInAlpha,fadeOutAlpha);
       if(layer.kind==='image'){
         const img=this.images.get(layer.path);
         if(img?.width){
           const scale=(layer.scale ?? .25)*Math.min(w/img.width,h/img.height),iw=img.width*scale,ih=img.height*scale;
-          ctx.globalAlpha=layer.opacity ?? 1;
+          ctx.globalAlpha=(layer.opacity ?? 1)*fadeAlpha;
+          if(layer.blend==='screen')ctx.globalCompositeOperation='screen';
+          else if(layer.blend==='add')ctx.globalCompositeOperation='lighter';
+          else if(layer.blend==='multiply')ctx.globalCompositeOperation='multiply';
           ctx.drawImage(img,left?Math.min(w-iw,w*.04):right?Math.max(0,w-iw-w*.04):(w-iw)/2,
             top?Math.min(h-ih,h*.04):bottom?Math.max(0,h-ih-h*.04):(h-ih)/2,iw,ih);
         }
+      }else if(layer.kind==='video'){
+        // Video overlays composite at full fidelity in FFmpeg export & preview renders
       }else{
+        ctx.globalAlpha=fadeAlpha;
         const font=h*(layer.size ?? (layer.kind==='title'?.095:.054))*.86;
         ctx.font=(layer.kind==='title'?'bold ':'')+font+'px Arial, sans-serif';
         const lines:string[]=[];

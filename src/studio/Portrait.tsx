@@ -152,24 +152,28 @@ export const Portrait: React.FC<PortraitProps> = ({ id, size = 28, ring, look, n
   const record = usePortraits().get(id);
   const picture = record?.portraitUrl ?? null;
   const sheet = record?.sheetUrl ?? null;
-  const [broken, setBroken] = useState<string | null>(null);
-  useEffect(() => setBroken(null), [picture, sheet]);
+  const [broken, setBroken] = useState<string[]>([]);
+  useEffect(() => setBroken([]), [picture, sheet]);
+  const markBroken = (url: string) => setBroken((prev) => (prev.includes(url) ? prev : [...prev, url]));
 
   const crop = record?.crop ?? DEFAULT_SHEET_CROP;
+  const cropSize = crop.size > 0 && Number.isFinite(crop.size) ? crop.size : DEFAULT_SHEET_CROP.size;
+  const cropX = Number.isFinite(crop.x) ? crop.x : DEFAULT_SHEET_CROP.x;
+  const cropY = Number.isFinite(crop.y) ? crop.y : DEFAULT_SHEET_CROP.y;
   const style = { '--portrait-size': `${size}px`, ...(ring ? { '--portrait-ring': ring } : {}) } as React.CSSProperties;
 
   let content: React.ReactNode;
-  if (picture && broken !== picture) {
-    content = <img className="portrait-picture" src={picture} alt="" draggable={false} onError={() => { imageFailed('portrait', picture); setBroken(picture); }} />;
-  } else if (sheet && broken !== sheet) {
+  if (picture && !broken.includes(picture)) {
+    content = <img className="portrait-picture" src={picture} alt="" draggable={false} onError={() => { imageFailed('portrait', picture); markBroken(picture); }} />;
+  } else if (sheet && !broken.includes(sheet)) {
     content = (
       <img
         className="portrait-cut"
         src={sheet}
         alt=""
         draggable={false}
-        onError={() => { imageFailed('sheet', sheet); setBroken(sheet); }}
-        style={{ width: `${100 / crop.size}%`, transform: `translate(${-crop.x * 100}%, ${-crop.y * 100}%)` }}
+        onError={() => { imageFailed('sheet', sheet); markBroken(sheet); }}
+        style={{ width: `${100 / cropSize}%`, transform: `translate(${-cropX * 100}%, ${-cropY * 100}%)` }}
       />
     );
   } else {

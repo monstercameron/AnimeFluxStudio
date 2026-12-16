@@ -2,9 +2,110 @@ import { z } from 'zod';
 import { POSE_PRESETS } from '../../src/core/poses';
 import { clonePose, evaluatePoseAtTime } from '../../src/core/timing';
 import { evaluateActorPose, shotPoseTime } from '../../src/core/playback';
-import type { PoseData } from '../../src/core/types';
+import type { PoseData, ShotState } from '../../src/core/types';
 import { deleteCustomPose, getCustomPose, saveCustomPose } from '../../server/sceneStore';
 import { easingSchema, errorResult, jsonResult, McpToolModule, shotIdSchema } from '../registry';
+
+export interface ScaleKeyframesOptions {
+  actorId?: string;
+  fromTime: number;
+  toTime?: number;
+  factor: number;
+  anchor?: 'start' | 'end' | 'center';
+  includeCameraCuts?: boolean;
+  includeFx?: boolean;
+}
+
+export interface ScaleKeyframesResult {
+  pivotTime: number;
+  keyframesScaled: number;
+  cameraCutsScaled: number;
+  fxScaled: number;
+}
+
+/**
+ * Time-scales keyframes (and optionally camera cuts & FX) in [fromTime, toTime] by `factor`
+ * around `anchor` ('start' | 'end' | 'center'), snapped to the shot's frame grid.
+ * Mutates `shot` only after validating bounds and verifying no two keys collide on the same frame.
+ */
+export function scaleShotKeyframes(shot: ShotState, opts: ScaleKeyframesOptions): ScaleKeyframesResult | string {
+  const to = opts.toTime ?? shot.duration;
+  if (to <= opts.fromTime) return 'toTime must be greater than fromTime.';
+  if (opts.factor < 0.25 || opts.factor > 4) return 'factor must be between 0.25 and 4.';
+  if (opts.actorId && !shot.actors.some((a) => a.character.id === opts.actorId)) {
+    return `Actor "${opts.actorId}" not found.`;
+  }
+
+  const anchor = opts.anchor ?? 'start';
+  const pivot = anchor === 'end' ? to : anchor === 'center' ? (opts.fromTime + to) / 2 : opts.fromTime;
+  const snap = (t: number) => {
+    const s = Number((Math.round(t * shot.fps) / shot.fps).toFixed(4));
+    return Object.is(s, -0) ? 0 : s;
+  };
+  const scaleTime = (t: number) => snap(pivot + (t - pivot) * opts.factor);
+  const inRange = (t: number) => t >= opts.fromTime - 1e-6 && t <= to + 1e-6;
+
+  // Validate all affected actor tracks before mutating anything
+  const staged = new Map<string, { next: typeof shot.actors[number]['keyframes']; count: number }>();
+  for (const actor of shot.actors) {
+    if (opts.actorId && actor.character.id !== opts.actorId) continue;
+    let count = 0;
+    const next = actor.keyframes.map((k) => {
+      if (!inRange(k.time)) return k;
+      count++;
+      return { ...k, time: scaleTime(k.time) };
+    });
+    if (next.some((k) => k.time < -1e-6 || k.time > shot.duration + 1e-6)) {
+      return `Scaling would push ${actor.character.id} keys outside 0–${shot.duration}s.`;
+    }
+    const times = next.map((k) => k.time).sort((a, b) => a - b);
+    for (let i = 1; i < times.length; i++) {
+      if (times[i] - times[i - 1] < 0.5 / shot.fps) {
+        return `Scaling would stack two ${actor.character.id} keys at ${times[i].toFixed(3)}s. Use a factor closer to 1 or a smaller range.`;
+      }
+    }
+    staged.set(actor.character.id, { next: next.sort((a, b) => a.time - b.time), count });
+  }
+
+  let keyframesScaled = 0;
+  for (const actor of shot.actors) {
+    const s = staged.get(actor.character.id);
+    if (!s) continue;
+    actor.keyframes = s.next;
+    keyframesScaled += s.count;
+  }
+
+  let cameraCutsScaled = 0;
+  if (opts.includeCameraCuts) {
+    const minFrame = Number((1 / shot.fps).toFixed(4));
+    for (const c of shot.cameraCuts) {
+      const startIn = inRange(c.startTime);
+      const endIn = inRange(c.endTime);
+      if (startIn) c.startTime = Math.max(0, Math.min(shot.duration, scaleTime(c.startTime)));
+      if (endIn) c.endTime = Math.max(0, Math.min(shot.duration, scaleTime(c.endTime)));
+      if (startIn || endIn) {
+        if (c.endTime <= c.startTime) c.endTime = Math.min(shot.duration, Number((c.startTime + minFrame).toFixed(4)));
+        cameraCutsScaled++;
+      }
+    }
+    shot.cameraCuts.sort((a, b) => a.startTime - b.startTime);
+  }
+
+  let fxScaled = 0;
+  if (opts.includeFx) {
+    const minFrame = Number((1 / shot.fps).toFixed(4));
+    for (const f of shot.fxMacros) {
+      if (inRange(f.startTime)) {
+        f.startTime = Math.max(0, Math.min(shot.duration, scaleTime(f.startTime)));
+        f.duration = Math.max(minFrame, snap(f.duration * opts.factor));
+        fxScaled++;
+      }
+    }
+    shot.fxMacros.sort((a, b) => a.startTime - b.startTime);
+  }
+
+  return { pivotTime: Number(pivot.toFixed(4)), keyframesScaled, cameraCutsScaled, fxScaled };
+}
 
 export const posesModule: McpToolModule = {
   name: 'poses',
@@ -88,7 +189,8 @@ export const posesModule: McpToolModule = {
         const pose = evaluateActorPose(shot, actor, poseTime);
         const prev = [...actor.keyframes].reverse().find((k) => k.time <= time);
         const next = actor.keyframes.find((k) => k.time > time);
-        const brief = (k?: (typeof actor.keyframes)[number]) => (k ? { id: k.id, time: k.time, label: k.label, easing: k.easing } : null);
+        const brief = (k?: (typeof actor.keyframes)[number]) =>
+          k ? { id: k.id, time: k.time, label: k.label, easing: k.easing, ...(k.cadence !== undefined ? { cadence: k.cadence } : {}) } : null;
         return jsonResult({
           shotId,
           actorId,
@@ -207,6 +309,47 @@ export const posesModule: McpToolModule = {
         }
         ctx.db.saveShot(args.shotId, shot);
         return jsonResult({ ok: true, keyframesMoved: moved, cameraCutsMoved: cutsMoved, fxMoved });
+      }
+    );
+
+    server.registerTool(
+      'scale_keyframes',
+      {
+        title: 'Time-Scale Keyframes',
+        description:
+          'Tighten or stretch all keyframes in [fromTime, toTime] by `factor` (0.25..4) around an anchor ("start", "end", or "center"), snapped to the frame grid. Optionally scales camera cuts and FX in the same range so an entire fight exchange can be retimed (e.g. 0.85x) in one call.',
+        inputSchema: {
+          shotId: shotIdSchema,
+          actorId: z.string().min(1).optional().describe('Only this actor (default: all actors)'),
+          fromTime: z.number().min(0),
+          toTime: z.number().min(0).optional().describe('Default: end of shot'),
+          factor: z.number().min(0.25).max(4).describe('Time scale multiplier (< 1 speeds up / tightens, > 1 slows down / stretches)'),
+          anchor: z.enum(['start', 'end', 'center']).default('start').describe('Pivot timestamp that stays fixed during scaling'),
+          includeCameraCuts: z.boolean().default(false),
+          includeFx: z.boolean().default(false),
+        },
+      },
+      async (args) => {
+        const shot = ctx.db.loadShot(args.shotId);
+        if (!shot) return errorResult(`Shot "${args.shotId}" not found.`);
+        const res = scaleShotKeyframes(shot, {
+          actorId: args.actorId,
+          fromTime: args.fromTime,
+          toTime: args.toTime,
+          factor: args.factor,
+          anchor: args.anchor,
+          includeCameraCuts: args.includeCameraCuts,
+          includeFx: args.includeFx,
+        });
+        if (typeof res === 'string') return errorResult(res);
+        ctx.db.saveShot(args.shotId, shot);
+        return jsonResult({
+          ok: true,
+          shotId: args.shotId,
+          factor: args.factor,
+          anchor: args.anchor,
+          ...res,
+        });
       }
     );
 

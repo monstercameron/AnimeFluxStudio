@@ -483,6 +483,10 @@ export const POSE_PRESETS: PosePreset[] = [
   },
 ];
 
+export function normalizePoseBones(pose: { rootPos: Vec3; bones: Partial<Record<BoneName, Vec3>> }): PoseData {
+  return makePose(pose.rootPos, pose.bones);
+}
+
 export function getPresetPose(id: string): PoseData {
   const found = POSE_PRESETS.find((p) => p.id === id) ?? POSE_PRESETS[0];
   return JSON.parse(JSON.stringify(found.pose)) as PoseData;

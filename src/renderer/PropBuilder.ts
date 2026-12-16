@@ -98,6 +98,33 @@ export function buildPropPrimitives(propId: PropId): PropPrimitive[] {
       ];
     }
 
+    case 'bokken': {
+      // Solid wooden sparring sword (bokuto): warm oak curved blade, rounded tip, wrapped hilt & simple guard
+      const blade = extrudeYZProfile(
+        [
+          [0.055, -0.013],
+          [0.34, -0.008],
+          [0.64, 0.006],
+          [0.88, 0.024],
+          [0.95, 0.030], // rounded training tip
+          [0.94, 0.012],
+          [0.86, 0.001],
+          [0.64, -0.018],
+          [0.34, -0.034],
+          [0.055, -0.044],
+        ],
+        0.018
+      );
+      return [
+        // Wrapped wooden tsuka hilt
+        { geometry: new THREE.CylinderGeometry(0.015, 0.014, 0.24, 10), role: 'accent', offset: [0, -0.06, -0.026], colorOverride: '#4a3525' },
+        // Compact training tsuba collar
+        { geometry: new THREE.CylinderGeometry(0.032, 0.032, 0.012, 14), role: 'accent', offset: [0, 0.055, -0.026], colorOverride: '#6b4c32' },
+        // Warm oak wooden blade
+        { geometry: blade, role: 'prop', offset: [0, 0, 0], colorOverride: '#b58453' },
+      ];
+    }
+
     case 'wakizashi': {
       const blade = extrudeYZProfile(
         [
@@ -214,6 +241,16 @@ export function buildPropPrimitives(propId: PropId): PropPrimitive[] {
         { geometry: spearhead, role: 'prop', offset: [0, 0, 0] },
       ];
     }
+
+    case 'bo_staff':
+      return [
+        // Traditional 6-shaku hardwood bo staff (gently tapered toward both tips)
+        { geometry: new THREE.CylinderGeometry(0.016, 0.018, 0.9, 12), role: 'prop', offset: [0, 0.81, 0], colorOverride: '#9c6b3e' },
+        { geometry: new THREE.CylinderGeometry(0.018, 0.016, 0.9, 12), role: 'prop', offset: [0, -0.09, 0], colorOverride: '#9c6b3e' },
+        // Center cord grip bands bracketing the hand
+        { geometry: new THREE.CylinderGeometry(0.02, 0.02, 0.04, 12), role: 'accent', offset: [0, 0.06, 0], colorOverride: '#4a3525' },
+        { geometry: new THREE.CylinderGeometry(0.02, 0.02, 0.04, 12), role: 'accent', offset: [0, -0.06, 0], colorOverride: '#4a3525' },
+      ];
 
     case 'kanabo': {
       // Heavy spiked iron samurai/oni war club

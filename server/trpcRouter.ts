@@ -81,7 +81,7 @@ import {
 import { AnimeFluxDB, ConceptViewSlot } from './db';
 import { encodeScreeningFramesToMp4, getExportsDir } from './videoExporter';
 import { listBackgroundPlates, saveBackgroundPlates } from './backgroundPlates';
-import { generateAnimeVideo, getLocalH3Status, resolveShotReferenceImages, syncVideoRender, VideoBackendId } from './videoGenerator';
+import { generateAnimeVideo, getLocalH3Status, promoteVideoDraft, resolveShotReferenceImages, syncVideoRender, VideoBackendId } from './videoGenerator';
 import { buildShotBreakdown } from './shotBreakdown';
 import { getPresetPose } from '../src/core/poses';
 import { loadStory, saveStory, storySchema } from './story';
@@ -100,6 +100,8 @@ import {stemRoles} from '../src/core/sequenceAudio';
 import {cueSchema} from '../src/core/sequenceAudio';
 import {availableTakes,cueFromTake,swapDialogueTake,recordingInput,importVoiceRecording,takesForLine,selectRecordingInput,chooseLineRecording} from './episodeTakes';
 import {audioWindow,analyzeAudio} from './audioAnalysis';
+import {audioPeaksInput,beatDetectInput,detectAudioBeats,detectAudioSilences,extractAudioPeaks,silenceDetectInput} from './audioIntelligence';
+import {analyzeVideoScopes,detectVideoCuts,extractVideoFilmstrip,videoCutsInput,videoFilmstripInput,videoScopesInput} from './videoScopes';
 import {detachClipSound} from './detachSound';
 import {variationInput,createSoundVariation} from './soundVariation';
 import {placeholderInput,createPlaceholder,replacePictureInput,replacePicture} from './picturePlaceholder';
@@ -185,6 +187,10 @@ const boneNameSchema = z.enum([
   'leftLowerLeg',
   'rightUpperLeg',
   'rightLowerLeg',
+  'leftHand',
+  'rightHand',
+  'leftFoot',
+  'rightFoot',
 ]);
 
 const bibleProcedure = t.procedure.use(async ({ next }) => {
@@ -329,6 +335,18 @@ export const appRouter = t.router({
       return { ok: true, written: input.entries.length };
     }),
   analyzeAudio:t.procedure.input(audioWindow).query(({input})=>analyzeAudio(input)),
+  analyzeVideoScopes:t.procedure.input(videoScopesInput).query(({input})=>analyzeVideoScopes(input)),
+  detectVideoCuts:t.procedure.input(videoCutsInput).query(({input})=>detectVideoCuts(input)),
+  extractVideoFilmstrip:t.procedure.input(videoFilmstripInput).query(({input})=>extractVideoFilmstrip(input)),
+  audioPeaks:t.procedure.input(audioPeaksInput).query(({input})=>extractAudioPeaks(input)),
+  detectAudioSilences:t.procedure.input(silenceDetectInput).query(({input})=>detectAudioSilences(input)),
+  detectAudioBeats:t.procedure.input(beatDetectInput).query(({input})=>detectAudioBeats(input)),
+  detectEpisodeAudioSilences:t.procedure.input(silenceDetectInput.omit({path:true}).extend({sequence:sequenceSchema,stem:z.enum(stemRoles).optional()}))
+    .mutation(({input:{sequence,stem,startSeconds,windowSeconds,noiseDb,minDurationSec}})=>withMixWindow(sequence,startSeconds,windowSeconds,(file,duration)=>
+      detectAudioSilences({path:'episode mix',startSeconds,windowSeconds,noiseDb,minDurationSec},{file,duration}),stem)),
+  detectEpisodeAudioBeats:t.procedure.input(beatDetectInput.omit({path:true}).extend({sequence:sequenceSchema,stem:z.enum(stemRoles).optional()}))
+    .mutation(({input:{sequence,stem,startSeconds,windowSeconds,minBpm,maxBpm,fps}})=>withMixWindow(sequence,startSeconds,windowSeconds,(file,duration)=>
+      detectAudioBeats({path:'episode mix',startSeconds,windowSeconds,minBpm,maxBpm,fps:fps ?? sequence.fps},{file,duration}),stem)),
   createSoundVariation:t.procedure.input(variationInput).mutation(({input})=>createSoundVariation(input)),
   createPicturePlaceholder:t.procedure.input(placeholderInput).mutation(({input})=>createPlaceholder(input)),
   replaceClipSource:t.procedure.input(replacePictureInput).mutation(({input})=>replacePicture(input)),
@@ -339,8 +357,8 @@ export const appRouter = t.router({
   episodeDialogueBalance:t.procedure.input(balanceInput).mutation(({ctx,input})=>dialogueBalance(ctx.db.raw,input)),
   episodeLoudness:t.procedure.input(loudnessWindow.extend({sequence:sequenceSchema})).mutation(({input:{sequence,...options}})=>measureEpisodeWindow(sequence,options)),
   analyzeEpisodeMix:t.procedure.input(audioWindow.omit({path:true}).extend({sequence:sequenceSchema,stem:z.enum(stemRoles).optional()}))
-    .mutation(({input:{sequence,stem,startSeconds,windowSeconds}})=>withMixWindow(sequence,startSeconds,windowSeconds,(file,duration)=>
-      analyzeAudio({path:'episode mix',startSeconds,windowSeconds},true,sequence.fps,{file,duration}),stem)),
+    .mutation(({input:{sequence,stem,startSeconds,windowSeconds,maxFreqHz,width}})=>withMixWindow(sequence,startSeconds,windowSeconds,(file,duration)=>
+      analyzeAudio({path:'episode mix',startSeconds,windowSeconds,maxFreqHz,width},true,sequence.fps,{file,duration}),stem)),
   listEpisodeCuts:t.procedure.query(({ctx})=>listEpisodeCuts(ctx.db.raw)),
   episodeVoiceTakes:t.procedure.input(cueSchema.pick({shotTrackId:true,scriptLineId:true,characterId:true,text:true})).query(({ctx,input})=>availableTakes(ctx.db,input)),
   lineVoiceTakes:t.procedure.input(z.object({lineId:z.string()})).query(({ctx,input})=>takesForLine(ctx.db,input.lineId)),
@@ -1474,6 +1492,32 @@ export const appRouter = t.router({
       })
     ),
 
+  promoteVideoDraft: t.procedure
+    .input(
+      z.object({
+        shotId: z.string().default(defaultShotId),
+        renderId: z.string().min(1),
+        draftId: z.string().min(1).optional(),
+        falKey: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      try {
+        const render = await promoteVideoDraft(ctx.db, {
+          shotId: input.shotId,
+          renderId: input.renderId,
+          draftId: input.draftId,
+          falKey: input.falKey,
+        });
+        return { ok: true as const, render };
+      } catch (err) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }),
+
   exportScreeningMp4: t.procedure
     .input(
       z.object({
@@ -1510,13 +1554,26 @@ export const appRouter = t.router({
     .input(
       z.object({
         shotId: z.string().default(defaultShotId),
-        backend: z.enum(['minimax-h3-local', 'seedance-2.0', 'seedance-2.0-fast', 'seedance-2.5-us', 'seedance-2.5-flash']),
+        backend: z.enum([
+          'minimax-h3-local',
+          'seedance-2.0',
+          'seedance-2.0-fast',
+          'seedance-2.5-us',
+          'seedance-2.5-flash',
+          'kling-4.5-i2v',
+          'kling-4.5-t2v',
+          'kling-4.0-r2v',
+          'kling-4.0-flash-r2v',
+        ]),
         prompt: z.string().min(1),
-        guidePath: z.string().min(1),
-        guideUrl: z.string().min(1),
+        guidePath: z.string().min(1).optional(),
+        guideUrl: z.string().min(1).optional(),
+        startImagePath: z.string().min(1).optional(),
+        endImagePath: z.string().min(1).optional(),
         aspectRatio: z.string().default('16:9'),
         durationSec: z.number().min(1).max(60).default(10),
         resolution: z.enum(['480p', '720p', '1080p']).default('480p'),
+        generateAudio: z.boolean().optional(),
         videoFrames: z.number().min(22).max(362).optional(),
         steps: z.number().min(4).max(30).optional(),
         extraRefImages: z
@@ -1526,7 +1583,7 @@ export const appRouter = t.router({
               dataUrl: z.string().min(32),
             })
           )
-          .max(9)
+          .max(10)
           .optional(),
         falKey: z.string().optional(),
         comfyUrl: z.string().optional(),

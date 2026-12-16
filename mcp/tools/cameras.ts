@@ -3,11 +3,28 @@ import { ANIME_CAMERA_STOCKPILE, getCameraPreset } from '../../src/core/cameras'
 import type { CameraCut } from '../../src/core/types';
 import {
   cameraPresetIdSchema,
+  easingSchema,
   errorResult,
   jsonResult,
   McpToolModule,
   shotIdSchema,
+  vec3Schema,
 } from '../registry';
+
+const animatedCameraFieldsShape = {
+  endPresetId: cameraPresetIdSchema
+    .optional()
+    .describe('Optional end preset to smoothly interpolate into by endTime (e.g. wide_establishing -> eye_strip_ecu)'),
+  customPos: vec3Schema.optional().describe('Optional world-space start camera position [x, y, z]'),
+  customTarget: vec3Schema.optional().describe('Optional world-space start look-at target [x, y, z]'),
+  endPos: vec3Schema.optional().describe('Optional world-space end camera position [x, y, z] for dolly/crane/orbit'),
+  endTarget: vec3Schema.optional().describe('Optional world-space end look-at target [x, y, z] for pan/tilt/tracking'),
+  fovMm: z.number().min(8).max(300).optional().describe('Optional start focal length in 35mm equivalent mm'),
+  endFovMm: z.number().min(8).max(300).optional().describe('Optional end focal length in mm for animated zoom / vertigo pull'),
+  dutchDeg: z.number().min(-180).max(180).optional().describe('Optional start Dutch roll angle in degrees'),
+  endDutchDeg: z.number().min(-180).max(180).optional().describe('Optional end Dutch roll angle in degrees'),
+  cameraEasing: easingSchema.optional().describe('Easing curve for animated camera interpolation (default "easeInOut")'),
+};
 
 const cameraCutInputSchema = z.object({
   id: z.string().min(1).optional(),
@@ -16,7 +33,23 @@ const cameraCutInputSchema = z.object({
   presetId: cameraPresetIdSchema,
   targetActorId: z.string().min(1).default('midpoint'),
   actLabel: z.string().min(1),
+  ...animatedCameraFieldsShape,
 });
+
+function pickAnimatedFields(src: Partial<CameraCut>): Partial<CameraCut> {
+  const out: Partial<CameraCut> = {};
+  if (src.endPresetId !== undefined) out.endPresetId = src.endPresetId;
+  if (src.customPos !== undefined) out.customPos = [...src.customPos];
+  if (src.customTarget !== undefined) out.customTarget = [...src.customTarget];
+  if (src.endPos !== undefined) out.endPos = [...src.endPos];
+  if (src.endTarget !== undefined) out.endTarget = [...src.endTarget];
+  if (src.fovMm !== undefined) out.fovMm = src.fovMm;
+  if (src.endFovMm !== undefined) out.endFovMm = src.endFovMm;
+  if (src.dutchDeg !== undefined) out.dutchDeg = src.dutchDeg;
+  if (src.endDutchDeg !== undefined) out.endDutchDeg = src.endDutchDeg;
+  if (src.cameraEasing !== undefined) out.cameraEasing = src.cameraEasing;
+  return out;
+}
 
 export const camerasModule: McpToolModule = {
   name: 'cameras',
@@ -74,7 +107,7 @@ export const camerasModule: McpToolModule = {
       {
         title: 'Add Camera Cut',
         description:
-          'Add a directed camera cut to the shot timeline (targetActorId can be an actor ID or "midpoint").',
+          'Add a directed camera cut to the shot timeline (targetActorId can be an actor ID or "midpoint"). Supports animated camera motion via endPresetId, customPos/customTarget/endPos/endTarget, fovMm/endFovMm, dutchDeg/endDutchDeg, and cameraEasing.',
         inputSchema: {
           shotId: shotIdSchema,
           id: z.string().min(1).optional(),
@@ -83,6 +116,7 @@ export const camerasModule: McpToolModule = {
           presetId: cameraPresetIdSchema,
           targetActorId: z.string().min(1).default('midpoint'),
           actLabel: z.string().min(1),
+          ...animatedCameraFieldsShape,
           enableAutoCameraCuts: z.boolean().default(true),
         },
       },
@@ -100,6 +134,7 @@ export const camerasModule: McpToolModule = {
           presetId: args.presetId,
           targetActorId: args.targetActorId,
           actLabel: args.actLabel,
+          ...pickAnimatedFields(args),
         };
 
         shot.cameraCuts = [...shot.cameraCuts.filter((c) => c.id !== cut.id), cut].sort(
@@ -124,7 +159,7 @@ export const camerasModule: McpToolModule = {
       {
         title: 'Update Camera Cut',
         description:
-          'Edit an existing camera cut in place: retime it, swap the preset, retarget it (actor id or "midpoint") or relabel it. Only the given fields change. Actor-targeted cuts frame the actor from the front automatically; midpoint cuts film the pair side-on without crossing the line.',
+          'Edit an existing camera cut in place: retime it, swap the preset, retarget it, relabel it, or configure animated camera motion (endPresetId, customPos/Target, endPos/Target, fovMm/endFovMm, dutchDeg/endDutchDeg, cameraEasing). Only the given fields change.',
         inputSchema: {
           shotId: shotIdSchema,
           id: z.string().min(1),
@@ -133,6 +168,7 @@ export const camerasModule: McpToolModule = {
           presetId: cameraPresetIdSchema.optional(),
           targetActorId: z.string().min(1).optional(),
           actLabel: z.string().min(1).optional(),
+          ...animatedCameraFieldsShape,
         },
       },
       async ({ shotId, id, ...changes }) => {
@@ -217,6 +253,7 @@ export const camerasModule: McpToolModule = {
             presetId: c.presetId,
             targetActorId: c.targetActorId,
             actLabel: c.actLabel,
+            ...pickAnimatedFields(c),
           }))
           .sort((a, b) => a.startTime - b.startTime);
         shot.useAutoCameraCuts = useAutoCameraCuts;

@@ -17,7 +17,7 @@ export function timelineIndex(seq:Sequence){
   const markers=seq.markers.map(m=>indexEntry('marker',m,markerFrame(m,seq.fps),markerEndFrame(m,seq.fps),m.label,
     m.note?[m.note.area,reviewAreaNames[m.note.area],m.note.status,m.note.text,m.note.resolution]:[]));
   const layers=seq.layers.map(l=>{const {start,end}=layerFrames(l,seq.fps);
-    return indexEntry('layer',l,start,end,l.kind==='image'?clipName(l.path):l.text,[l.kind,l.kind==='image'?l.path:undefined]);});
+    return indexEntry('layer',l,start,end,l.kind==='image' || l.kind==='video'?clipName(l.path):l.text,[l.kind,l.kind==='image' || l.kind==='video'?l.path:undefined]);});
   return [...clips,...cues,...markers,...layers].sort((a,b)=>a.startFrame-b.startFrame);
 }
 export type TimelineEntry=ReturnType<typeof timelineIndex>[number];

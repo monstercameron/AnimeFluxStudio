@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {availableParallelism,freemem} from 'node:os';
 import {z} from 'zod';
-import {clipFrames,layerFrames,outputDimensions,rateFraction,type CutClip,type Sequence} from '../src/core/sequence';
+import {clipFrames,outputDimensions,rateFraction,type CutClip,type Sequence} from '../src/core/sequence';
 import {sampleRate,samples,type StemRole} from '../src/core/sequenceAudio';
-import {hasGrade,type Adjustments} from '../src/core/outputControls';
+import {hasBasicGrade,hasGrade,type Adjustments} from '../src/core/outputControls';
 import {composeLayers} from './sequenceLayers';
 import {sourcePath,videoInput} from './sequenceMedia';
 import {bt709Filter} from './sdrColor';
@@ -35,14 +35,79 @@ export type RenderOptions={range?:RenderRange;stem?:StemRole|'mix';encoder?:Sequ
   progress?:(frames:number,total:number,stage:string)=>void};
 type Span={clip:CutClip;first:number;end:number;index:number};
 
-function gradeFilter(a:Adjustments) {
-  if(!hasGrade(a))return '';
-  // Clip and master grades can be stacked. Keep intermediate RGB precision through both operations.
-  const contrast=a.contrast ?? 1,brightness=65535*(a.brightness ?? 0),s=a.saturation ?? 1;
-  const value="'(val-32767.5)*"+contrast+"+32767.5+("+brightness+")'";
-  const rgb=['r','g','b'],weights=[.2126,.7152,.0722];
-  const matrix=rgb.flatMap((out,i)=>rgb.map((input,j)=>out+input+'='+((1-s)*weights[j]+(i===j?s:0)).toFixed(8)));
-  return ',format=gbrp16le,lutrgb=r='+value+':g='+value+':b='+value+',colorchannelmixer='+matrix.join(':')+',format=yuv420p';
+function escapeFfmpegPath(filePath:string) {
+  return filePath.replace(/\\/g,'/').replace(/:/g,'\\:').replace(/'/g,"\\'");
+}
+export async function resolveLutPath(relative:string) {
+  const trimmed=relative.trim();
+  const [root,...parts]=trimmed.split('/');
+  if(!['assets','exports'].includes(root) || !parts.length || !/\.cube$/i.test(parts[parts.length-1]) ||
+    parts.some(p=>!p || p.startsWith('.') || /[\\:\0]/.test(p))) {
+    throw Error('Choose a .cube LUT file inside assets/ or exports/.');
+  }
+  const base=path.resolve(root);
+  const real=await fs.realpath(path.join(base,...parts)).catch(()=>{throw Error('Missing LUT file: '+relative);});
+  const within=path.relative(base,real);
+  if(within==='..' || within.startsWith('..'+path.sep) || path.isAbsolute(within))throw Error('LUT file is outside the studio library.');
+  if(!(await fs.stat(real)).isFile())throw Error('LUT path must be a file.');
+  return real;
+}
+async function applyGrade(inputLabel:string,a:Adjustments,filters:string[],uid:()=>string) {
+  if(!hasGrade(a))return inputLabel;
+  let cur=inputLabel;
+  const rgbSteps:string[]=[];
+  if(hasBasicGrade(a)) {
+    // Clip and master grades can be stacked. Keep intermediate RGB precision through both operations.
+    const contrast=a.contrast ?? 1,brightness=65535*(a.brightness ?? 0),s=a.saturation ?? 1;
+    const value="'(val-32767.5)*"+contrast+"+32767.5+("+brightness+")'";
+    const rgb=['r','g','b'],weights=[.2126,.7152,.0722];
+    const matrix=rgb.flatMap((out,i)=>rgb.map((input,j)=>out+input+'='+((1-s)*weights[j]+(i===j?s:0)).toFixed(8)));
+    rgbSteps.push('lutrgb=r='+value+':g='+value+':b='+value,'colorchannelmixer='+matrix.join(':'));
+  }
+  const temp=a.temperature ?? 0,tint=a.tint ?? 0,shadows=a.shadows ?? 0,highlights=a.highlights ?? 0;
+  if(temp!==0 || tint!==0 || shadows!==0 || highlights!==0) {
+    const clamp=(v:number)=>Math.max(-1,Math.min(1,v)).toFixed(4);
+    const sh=shadows*0.35,hi=highlights*0.35;
+    rgbSteps.push('colorbalance='+[
+      'rs='+clamp(sh+temp*0.1),'gs='+clamp(sh-tint*0.1),'bs='+clamp(sh-temp*0.1),
+      'rm='+clamp(temp*0.25),'gm='+clamp(-tint*0.2),'bm='+clamp(-temp*0.25),
+      'rh='+clamp(hi+temp*0.15),'gh='+clamp(hi-tint*0.1),'bh='+clamp(hi-temp*0.15),'pl=0',
+    ].join(':'));
+  }
+  if(a.lutPath?.trim()) {
+    const lutFile=await resolveLutPath(a.lutPath);
+    rgbSteps.push("lut3d=file='"+escapeFfmpegPath(lutFile)+"':interp=tetrahedral");
+  }
+  if(rgbSteps.length) {
+    const next='g'+uid();
+    filters.push('['+cur+']format=gbrp16le,'+rgbSteps.join(',')+',format=yuv420p['+next+']');
+    cur=next;
+  }
+  const bloom=a.bloom ?? 0;
+  if(bloom>0) {
+    const id=uid(),base='bb'+id,glow='bg'+id,blur='bl'+id,next='bo'+id;
+    const sigma=(4+bloom*18).toFixed(2),opacity=(bloom*0.75).toFixed(4);
+    filters.push('['+cur+']format=rgb24,split['+base+']['+glow+']');
+    filters.push('['+glow+"]lutrgb=r='clip((val-150)*2.4,0,255)':g='clip((val-150)*2.4,0,255)':b='clip((val-150)*2.4,0,255)',gblur=sigma="+sigma+'['+blur+']');
+    filters.push('['+base+']['+blur+']blend=all_mode=screen:all_opacity='+opacity+',format=yuv420p['+next+']');
+    cur=next;
+  }
+  const postSteps:string[]=[];
+  const vignette=a.vignette ?? 0;
+  if(vignette>0) {
+    postSteps.push('vignette=angle='+(0.15+vignette*0.95).toFixed(4)+':mode=forward');
+  }
+  const grain=a.grain ?? 0;
+  if(grain>0) {
+    const luma=Math.max(1,Math.round(grain*18)),chroma=Math.round(grain*5);
+    postSteps.push('noise=c0s='+luma+':c0f=t+u:c1s='+chroma+':c1f=t+u:c2s='+chroma+':c2f=t+u');
+  }
+  if(postSteps.length) {
+    const next='g'+uid();
+    filters.push('['+cur+']format=yuv420p,'+postSteps.join(',')+',format=yuv420p['+next+']');
+    cur=next;
+  }
+  return cur;
 }
 function pictureSpans(seq:Sequence) {
   let end=0;
@@ -61,50 +126,100 @@ async function renderPicture(seq:Sequence,spans:Span[],range:RenderRange,preview
   const fps=seq.fps,[w,h]=outputDimensions(seq,preview),args=['-v','error','-nostdin','-filter_complex_threads','2'];
   const rate=rateFraction(fps),timescale=Number.isInteger(fps)?90000:Math.round(fps*1001);
   const filters:string[]=[],pieces:string[]=[];
-  let inputs=0;
-  const scale=seq.fit==='fill'?`scale=${w}:${h}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${w}:${h}`:
-    `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`;
+  let inputs=0,serial=0;
+  const uid=()=>String(serial++);
+  const fitScale=(tw:number,th:number)=>seq.fit==='fill'?`scale=${tw}:${th}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${tw}:${th}`:
+    `scale=${tw}:${th}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${tw}:${th}:(ow-iw)/2:(oh-ih)/2`;
+  function transformChain(clip:CutClip,readFrom:number) {
+    const tr=clip.transform;
+    if(!tr)return `${fitScale(w,h)},setsar=1`;
+    const s0=tr.scale ?? 1,px0=tr.panX ?? 0,py0=tr.panY ?? 0;
+    const s1=tr.endScale ?? s0,px1=tr.endPanX ?? px0,py1=tr.endPanY ?? py0;
+    const rot=tr.rotateDeg ?? 0;
+    const hasMotion=s1!==s0 || px1!==px0 || py1!==py0;
+    if(!hasMotion && s0===1 && px0===0 && py0===0 && rot===0)return `${fitScale(w,h)},setsar=1`;
+    if(!hasMotion) {
+      const sw=2*Math.ceil((w*s0)/2),sh=2*Math.ceil((h*s0)/2);
+      const rotFilter=rot?`,rotate=${(rot*Math.PI/180).toFixed(6)}:ow=${sw}:oh=${sh}:c=black:bilinear=1`:'';
+      const cx=Math.max(0,Math.min(sw-w,Math.round((sw-w)*(0.5+0.5*px0))));
+      const cy=Math.max(0,Math.min(sh-h,Math.round((sh-h)*(0.5+0.5*py0))));
+      return `${fitScale(sw,sh)},setsar=1${rotFilter},crop=${w}:${h}:${cx}:${cy},setsar=1`;
+    }
+    const sw=w*2,sh=h*2;
+    const rotFilter=rot?`,rotate=${(rot*Math.PI/180).toFixed(6)}:ow=${sw}:oh=${sh}:c=black:bilinear=1`:'';
+    // Clamp progress to [0,1] using clip-relative frame index so moves never pop back during dissolves.
+    const denom=Math.max(1,clipFrames(clip,fps)-1);
+    const prog=`min(max((on+${readFrom})/${denom},0),1)`;
+    const lerp=(a:number,b:number)=>a===b?a.toFixed(6):`${a.toFixed(6)}+(${(b-a).toFixed(6)})*${prog}`;
+    const zExpr=lerp(s0,s1),pxExpr=lerp(px0,px1),pyExpr=lerp(py0,py1);
+    const xExpr=`(iw-iw/zoom)*(0.5+0.5*(${pxExpr}))`;
+    const yExpr=`(ih-ih/zoom)*(0.5+0.5*(${pyExpr}))`;
+    return `${fitScale(sw,sh)},setsar=1${rotFilter},zoompan=z='${zExpr}':x='${xExpr}':y='${yExpr}':d=1:s=${w}x${h}:fps=${rate},setsar=1`;
+  }
   async function decode(clip:CutClip,offset:number,count:number) {
     const media=await mediaInfo(cache,clip.path,'video');
     const color=preset==='youtube_sdr'?bt709Filter(media,clip.path)+',':'';
     if(clip.end<=clip.start || clip.start>=media.duration || clip.end>media.duration+.002)throw Error('Invalid trim for '+clip.path);
     const skip=clip.twos?offset%2:0,readFrom=offset-skip,needed=count+skip;
-    const wanted=clip.start+readFrom/fps,seek=Math.max(0,Math.floor(Math.min(wanted,media.duration))-1);
-    const first=Math.round((clip.start-seek)*fps)+readFrom,tail=Math.max(1,wanted+needed/fps-media.duration+1);
+    const speed=clip.speed ?? 1,freezeStart=clip.freezeStart ?? 0,freezeEnd=clip.freezeEnd ?? 0;
     const n=inputs++;
-    args.push(...videoInput,'-threads','2','-ss',String(seek),'-t',String(wanted-seek+(needed+2)/fps),'-i',media.file);
+    const pts=speed===1?'setpts=PTS-STARTPTS':`setpts=(PTS-STARTPTS)/${speed}`;
+    let timed:string;
+    if(freezeStart===0 && freezeEnd===0) {
+      const wantedSrc=clip.start+(readFrom/fps)*speed,neededSrc=(needed/fps)*speed;
+      const seek=Math.max(0,Math.floor(Math.min(wantedSrc,media.duration))-1);
+      const first=Math.round(((clip.start-seek)/speed)*fps)+readFrom;
+      const tailOut=Math.max(1,(wantedSrc+neededSrc-media.duration+1)/speed);
+      args.push(...videoInput,'-threads','2','-ss',String(seek),'-t',String(wantedSrc-seek+neededSrc+Math.max(1,(2*speed)/fps)),'-i',media.file);
+      timed=`[${n}:v:0]${pts},tpad=stop_mode=clone:stop_duration=${tailOut},fps=${rate},trim=start_frame=${first}:end_frame=${first+needed},setpts=PTS-STARTPTS`;
+    }else{
+      const playDur=(clip.end-clip.start)/speed,playFrames=Math.max(1,Math.round(playDur*fps));
+      const seek=Math.max(0,Math.floor(Math.min(clip.start,media.duration))-1);
+      const firstPlay=Math.round(((clip.start-seek)/speed)*fps);
+      const tailPlay=Math.max(1,(clip.end-media.duration+1)/speed);
+      const stopDur=Math.max(freezeEnd,(readFrom+needed)/fps-freezeStart-playFrames/fps)+1;
+      args.push(...videoInput,'-threads','2','-ss',String(seek),'-t',String((clip.end-seek)+Math.max(1,(4*speed)/fps)),'-i',media.file);
+      timed=`[${n}:v:0]${pts},tpad=stop_mode=clone:stop_duration=${tailPlay},fps=${rate},trim=start_frame=${firstPlay}:end_frame=${firstPlay+playFrames},setpts=N/(${fps}*TB),tpad=start_mode=clone:start_duration=${freezeStart.toFixed(6)}:stop_mode=clone:stop_duration=${stopDur.toFixed(6)},fps=${rate},trim=start_frame=${readFrom}:end_frame=${readFrom+needed},setpts=PTS-STARTPTS`;
+    }
     const looks={none:'',cel:',eq=saturation=1.3:contrast=1.08,lutrgb=r=floor(val/32)*32:g=floor(val/32)*32:b=floor(val/32)*32',
       ink:',edgedetect=mode=wires:low=0.06:high=0.2,negate,format=gray',impact:readFrom<(clip.impactFrames ?? 2)?`,negate=enable='lt(n,${(clip.impactFrames ?? 2)-readFrom})'`:''};
     const cadence=clip.twos?`,framestep=2,setpts=N/(${fps}/2*TB),tpad=stop_mode=clone:stop_duration=1,fps=${rate},trim=start_frame=${skip}:end_frame=${needed}`:'';
-    const label='[src'+n+']';
-    filters.push(`[${n}:v:0]setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${tail},fps=${rate},trim=start_frame=${first}:end_frame=${first+needed},setpts=PTS-STARTPTS,${color}${scale},setsar=1${looks[clip.effect]}${gradeFilter(clip)},format=yuv420p${cadence},setpts=N/(${fps}*TB)${label}`);
-    return label;
+    const raw='raw'+n;
+    filters.push(`${timed},${color}${transformChain(clip,readFrom)}${looks[clip.effect]},format=yuv420p[${raw}]`);
+    const graded=await applyGrade(raw,clip,filters,uid);
+    const label='src'+n;
+    filters.push(`[${graded}]format=yuv420p${cadence},setpts=N/(${fps}*TB)[${label}]`);
+    return `[${label}]`;
   }
   for(const s of spans){
     const first=Math.max(s.first,range.startFrame),end=Math.min(s.end,range.endFrame);
     if(end<=first)continue;
     const offset=first-s.first,count=end-first,base=await decode(s.clip,offset,count);
     const tr=s.clip.transition,entrance=tr?Math.min(s.end-s.first,Math.max(1,Math.round(tr.seconds*fps))):0;
-    if(!tr || offset>=entrance || (!s.index && tr.kind!=='fade')){pieces.push(base);continue;}
+    if(!tr || offset>=entrance || (!s.index && tr.kind!=='fade' && tr.kind!=='dip_to_white')){pieces.push(base);continue;}
     const length=Math.min(entrance-offset,count),out='[part'+pieces.length+']';
+    const p=`min((T*${fps}+${offset})/${entrance},1)`;
+    if(tr.kind==='dip_to_white' && s.index>0){
+      const prev=spans[s.index-1],other=await decode(prev.clip,prev.end-prev.first+offset,length);
+      const yExpr=`if(lt(${p},0.5),B*(1-2*${p})+235*(2*${p}),A*(2*${p}-1)+235*(2-2*${p}))`;
+      const uvExpr=`if(lt(${p},0.5),B*(1-2*${p})+128*(2*${p}),A*(2*${p}-1)+128*(2-2*${p}))`;
+      filters.push(`${base}${other}blend=c0_expr='${yExpr}':c1_expr='${uvExpr}':c2_expr='${uvExpr}':eof_action=pass${out}`);
+      pieces.push(out);continue;
+    }
     let other:string;
-    if(tr.kind==='fade'){
-      other='[black'+pieces.length+']';
-      filters.push(`color=black:s=${w}x${h}:r=${rate},trim=end_frame=${length},setsar=1${other}`);
+    if(tr.kind==='fade' || tr.kind==='dip_to_white'){
+      const solid=tr.kind==='dip_to_white'?'white':'black';
+      other='['+solid+pieces.length+']';
+      filters.push(`color=${solid}:s=${w}x${h}:r=${rate},format=yuv420p,trim=end_frame=${length},setsar=1${other}`);
     }else{
       const prev=spans[s.index-1];other=await decode(prev.clip,prev.end-prev.first+offset,length);
     }
-    const p=`min((T*${fps}+${offset})/${entrance},1)`;
     const mix=tr.kind==='wipe'?`if(lt(X,W*${p}),A,B)`:`A*${p}+B*(1-${p})`;
     filters.push(`${base}${other}blend=all_expr='${mix}':eof_action=pass${out}`);pieces.push(out);
   }
   filters.push(pieces.join('')+'concat=n='+pieces.length+':v=1:a=0[v]');
-  const layers=seq.layers.flatMap(layer=>{
-    const f=layerFrames(layer,fps),first=Math.max(range.startFrame,f.start),end=Math.min(range.endFrame,f.end);
-    return end>first?[{...layer,start:(first-range.startFrame)/fps,end:(end-range.startFrame)/fps}]:[];
-  });
-  let video=await composeLayers({...seq,layers},w,h,work,args,filters,p=>sourcePath(p,'image'),inputs);
-  if(hasGrade(seq)){filters.push('['+video+']'+gradeFilter(seq).slice(1)+'[graded]');video='graded';}
+  let video=await composeLayers(seq,w,h,work,args,filters,(p,kind)=>sourcePath(p,kind),inputs,range);
+  video=await applyGrade(video,seq,filters,uid);
   const graph=work+'/picture.txt';await fs.writeFile(graph,filters.join(';'));
   let pending='',reported=0;
   const countFrames=(chunk:string)=>{

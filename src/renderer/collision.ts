@@ -74,18 +74,20 @@ const BODY_CAPSULES: Array<{ part: CollisionPart; bone: BoneName; a: Vec3; b: Ve
   { part: 'leftLowerLeg', bone: 'leftLowerLeg', a: [0, -0.04, 0], b: [0, -0.36, 0], r: 0.048 },
   { part: 'rightUpperLeg', bone: 'rightUpperLeg', a: [0, -0.05, 0], b: [0, -0.37, 0], r: 0.06 },
   { part: 'rightLowerLeg', bone: 'rightLowerLeg', a: [0, -0.04, 0], b: [0, -0.36, 0], r: 0.048 },
-  { part: 'leftFoot', bone: 'leftLowerLeg', a: [0, -0.425, -0.03], b: [0, -0.425, 0.12], r: 0.034 },
-  { part: 'rightFoot', bone: 'rightLowerLeg', a: [0, -0.425, -0.03], b: [0, -0.425, 0.12], r: 0.034 },
+  { part: 'leftFoot', bone: 'leftFoot', a: [0, -0.015, -0.03], b: [0, -0.015, 0.12], r: 0.034 },
+  { part: 'rightFoot', bone: 'rightFoot', a: [0, -0.015, -0.03], b: [0, -0.015, 0.12], r: 0.034 },
 ];
 
 /** Blade span along the prop socket's +Y axis, for hand props that can cut or block. */
 const BLADE_SPANS: Partial<Record<PropId, { from: number; to: number; r: number }>> = {
   katana: { from: 0.075, to: 0.99, r: 0.016 },
+  bokken: { from: 0.06, to: 0.96, r: 0.018 },
   wakizashi: { from: 0.06, to: 0.68, r: 0.015 },
   odachi: { from: 0.1, to: 1.56, r: 0.02 },
   saya: { from: -0.08, to: 0.84, r: 0.022 },
   naginata: { from: -0.68, to: 1.62, r: 0.024 },
   yari: { from: -0.7, to: 1.62, r: 0.02 },
+  bo_staff: { from: -0.54, to: 1.26, r: 0.019 },
   kanabo: { from: 0.12, to: 1.06, r: 0.055 },
   greatsword: { from: 0.1, to: 1.62, r: 0.045 },
   longsword: { from: 0.08, to: 1.15, r: 0.022 },

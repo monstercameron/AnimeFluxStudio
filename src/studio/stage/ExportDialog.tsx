@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download, Film, ImagePlus, Loader2, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, Download, Film, ImagePlus, Loader2, Sparkles, X } from 'lucide-react';
 import { compileSeedancePrompt, type SeedancePictures, type SpokenLine } from '../../core/compiler';
 import { estimateVideoCostUsd, formatUsd } from '../../core/videoPricing';
 import { createClientLogger } from '../../core/clientLog';
@@ -14,6 +14,10 @@ import { href as pageHref } from '../router';
 const log = createClientLogger('export');
 
 type VideoBackendId =
+  | 'kling-4.5-i2v'
+  | 'kling-4.5-t2v'
+  | 'kling-4.0-r2v'
+  | 'kling-4.0-flash-r2v'
   | 'seedance-2.0'
   | 'seedance-2.0-fast'
   | 'seedance-2.5-us'
@@ -72,12 +76,21 @@ interface ExportDialogProps {
 }
 
 const BACKENDS: Array<{ value: VideoBackendId; label: string }> = [
+  { value: 'kling-4.5-i2v', label: 'Kling 4.5 Preview (Image to Video), on fal.ai' },
+  { value: 'kling-4.5-t2v', label: 'Kling 4.5 Preview (Text to Video), on fal.ai' },
+  { value: 'kling-4.0-r2v', label: 'Kling 4.0 Reference to Video (V2V), on fal.ai' },
+  { value: 'kling-4.0-flash-r2v', label: 'Kling 4.0 Flash Reference to Video (V2V), on fal.ai' },
   { value: 'seedance-2.5-us', label: 'Seedance 2.5, on fal.ai' },
   { value: 'seedance-2.5-flash', label: 'Seedance 2.5 Flash, for drafts, on fal.ai' },
   { value: 'seedance-2.0', label: 'Seedance 2.0, on fal.ai' },
   { value: 'seedance-2.0-fast', label: 'Seedance 2.0 Fast, on fal.ai' },
   { value: 'minimax-h3-local', label: 'MiniMax H3, on this computer' },
 ];
+
+const canPromoteDraft = (r: VideoRenderItem): boolean =>
+  r.status === 'completed' &&
+  Boolean(r.draftId) &&
+  (r.draftId!.startsWith('fala1_') || (r.backend.startsWith('kling-4.5-') && r.resolution === '480p'));
 
 const backendName = (id: string) => BACKENDS.find((b) => b.value === id)?.label.split(',')[0] ?? id;
 
@@ -135,6 +148,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
   /** Whether the studio holds a fal.ai key (kept in Settings); null until known. */
   const [falReady, setFalReady] = useState<boolean | null>(null);
   const [genBusy, setGenBusy] = useState(false);
+  const [promotingId, setPromotingId] = useState<string | null>(null);
   const [genError, setGenError] = useState<string | null>(null);
   const [latestRender, setLatestRender] = useState<VideoRenderItem | null>(null);
   const [renders, setRenders] = useState<VideoRenderItem[]>([]);
@@ -318,10 +332,22 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
   const handleBackendChange = (next: VideoBackendId) => {
     log.info('model.changed', { backend: next });
     setBackend(next);
-    if (next !== 'minimax-h3-local') {
+    if (next.startsWith('seedance-')) {
       onPatchShot({ seedanceTier: next as SeedanceTier });
     }
   };
+
+  const isKling45 = backend === 'kling-4.5-i2v' || backend === 'kling-4.5-t2v';
+  const isKling40 = backend === 'kling-4.0-r2v' || backend === 'kling-4.0-flash-r2v';
+  const needsGuide = backend !== 'kling-4.5-t2v';
+  const effectiveDuration =
+    backend === 'minimax-h3-local'
+      ? partDuration
+      : isKling45
+        ? Math.max(3, Math.min(45, partDuration))
+        : isKling40
+          ? Math.max(3, Math.min(30, partDuration))
+          : seedanceDuration;
 
   const handleExportMp4 = async () => {
     setExportBusy(true);
@@ -401,7 +427,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
   };
 
   const handleGenerateAnime = async () => {
-    if (!exportedBundle) {
+    if (needsGuide && !exportedBundle) {
       log.warn('anime.generate.refused', { reason: 'no guide video yet' });
       setGenError('Render the guide video first. The video model works from it.');
       return;
@@ -413,10 +439,10 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
       shot: shot.title,
       backend,
       resolution,
-      durationSec: partDuration,
+      durationSec: effectiveDuration,
       refImages: refCount,
       promptChars: compiled.prompt.length,
-      bundleId: exportedBundle.bundleId,
+      bundleId: exportedBundle?.bundleId ?? null,
     };
     log.info('anime.generate.started', startData);
     const done = log.time('anime.generate', startData);
@@ -425,10 +451,10 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
         shotId: DEFAULT_SHOT_ID,
         backend,
         prompt: compiled.prompt,
-        guidePath: exportedBundle.guidePath,
-        guideUrl: exportedBundle.guideUrl,
+        guidePath: exportedBundle?.guidePath,
+        guideUrl: exportedBundle?.guideUrl,
         aspectRatio: shot.aspectRatio,
-        durationSec: backend === 'minimax-h3-local' ? partDuration : seedanceDuration,
+        durationSec: effectiveDuration,
         resolution,
         videoFrames: backend === 'minimax-h3-local' ? videoFrames : undefined,
         steps: backend === 'minimax-h3-local' ? steps : undefined,
@@ -436,8 +462,8 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
         comfyUrl: backend === 'minimax-h3-local' && !localH3Ready ? comfyUrl.trim() || undefined : undefined,
         segmentStart: partStart,
         segmentEnd: partEnd,
-        depthPath: backend === 'minimax-h3-local' ? undefined : passBundles.depth?.guidePath,
-        maskPath: backend === 'minimax-h3-local' ? undefined : passBundles.mask?.guidePath,
+        depthPath: backend === 'minimax-h3-local' || isKling45 ? undefined : passBundles.depth?.guidePath,
+        maskPath: backend === 'minimax-h3-local' || isKling45 ? undefined : passBundles.mask?.guidePath,
       });
       setLatestRender(res.render as VideoRenderItem);
       done({ renderId: (res.render as VideoRenderItem).id, status: (res.render as VideoRenderItem).status });
@@ -448,6 +474,27 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
       await loadRenders();
     } finally {
       setGenBusy(false);
+    }
+  };
+
+  const handlePromoteDraft = async (render: VideoRenderItem) => {
+    setPromotingId(render.id);
+    setGenError(null);
+    log.info('anime.promote.started', { renderId: render.id, backend: render.backend, draftId: render.draftId });
+    try {
+      const res = await trpc.promoteVideoDraft.mutate({
+        shotId: DEFAULT_SHOT_ID,
+        renderId: render.id,
+        draftId: render.draftId ?? undefined,
+      });
+      setLatestRender(res.render as VideoRenderItem);
+      await loadRenders();
+    } catch (err) {
+      log.error('anime.promote.failed', err, { renderId: render.id });
+      setGenError(err instanceof Error ? err.message : String(err));
+      await loadRenders();
+    } finally {
+      setPromotingId(null);
     }
   };
 
@@ -733,7 +780,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
           <li>
             <button
               className="btn primary"
-              disabled={!exportedBundle || exportBusy || genBusy || (backend !== 'minimax-h3-local' && falReady === false)}
+              disabled={(needsGuide && !exportedBundle) || exportBusy || genBusy || (backend !== 'minimax-h3-local' && falReady === false)}
               onClick={() => void handleGenerateAnime()}
             >
               {genBusy ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
@@ -742,10 +789,10 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                 : `Generate the anime take (${
                     backend === 'minimax-h3-local'
                       ? '$0.00 local'
-                      : `${seedanceDuration}s, ~${formatUsd(estimateVideoCostUsd(backend, resolution, seedanceDuration))}`
+                      : `${effectiveDuration}s, ~${formatUsd(estimateVideoCostUsd(backend, resolution, effectiveDuration))}`
                   })`}
             </button>
-            {!exportedBundle && <span className="export-hint">Needs the guide video first</span>}
+            {needsGuide && !exportedBundle && <span className="export-hint">Needs the guide video first</span>}
           </li>
         </ol>
 
@@ -779,9 +826,22 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
               <span>
                 Anime take, {backendName(latestRender.backend)}, {latestRender.resolution}
               </span>
-              <a className="btn btn-quiet" href={latestRender.outputUrl} download={`${latestRender.id}.mp4`}>
-                <Download size={13} /> Download
-              </a>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {canPromoteDraft(latestRender) && (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={promotingId !== null || falReady === false}
+                    onClick={() => void handlePromoteDraft(latestRender)}
+                  >
+                    {promotingId === latestRender.id ? <Loader2 size={13} className="spin" /> : <ArrowUpRight size={13} />}
+                    {promotingId === latestRender.id ? 'Promoting…' : 'Promote to 1080p'}
+                  </button>
+                )}
+                <a className="btn btn-quiet" href={latestRender.outputUrl} download={`${latestRender.id}.mp4`}>
+                  <Download size={13} /> Download
+                </a>
+              </div>
             </div>
             <video src={latestRender.outputUrl} controls autoPlay loop />
           </div>
@@ -844,9 +904,22 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                         {takeStatus(r.status)}, {timeAgo(r.createdAt)}
                       </small>
                     </span>
-                    <a href={r.guideUrl} target="_blank" rel="noreferrer">
-                      Guide video
-                    </a>
+                    {canPromoteDraft(r) && (
+                      <button
+                        type="button"
+                        className="btn btn-quiet"
+                        disabled={promotingId !== null || falReady === false}
+                        onClick={() => void handlePromoteDraft(r)}
+                      >
+                        {promotingId === r.id ? <Loader2 size={12} className="spin" /> : <ArrowUpRight size={12} />}
+                        {promotingId === r.id ? 'Promoting…' : 'Promote to 1080p'}
+                      </button>
+                    )}
+                    {r.guideUrl && (
+                      <a href={r.guideUrl} target="_blank" rel="noreferrer">
+                        Guide video
+                      </a>
+                    )}
                     {r.outputUrl && (
                       <a href={r.outputUrl} target="_blank" rel="noreferrer">
                         Anime take

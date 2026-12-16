@@ -14,10 +14,11 @@ import { HUMAN_BONE_LIMITS } from '../core/anatomy';
 import { AnimeDummyRig } from './AnimeDummyRig';
 import { LIMB_DEFS, type LimbId } from './ikSolver';
 
-const LEG_BONES: BoneName[] = ['leftUpperLeg', 'leftLowerLeg', 'rightUpperLeg', 'rightLowerLeg'];
-const FEET: Array<{ limb: LimbId; upper: BoneName; lower: BoneName }> = [
-  { limb: 'leftLeg', upper: 'leftUpperLeg', lower: 'leftLowerLeg' },
-  { limb: 'rightLeg', upper: 'rightUpperLeg', lower: 'rightLowerLeg' },
+const LEG_BONES: BoneName[] = ['leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot'];
+const LEG_STRIDE = LEG_BONES.length * 3;
+const FEET: Array<{ limb: LimbId; upper: BoneName; lower: BoneName; foot: BoneName }> = [
+  { limb: 'leftLeg', upper: 'leftUpperLeg', lower: 'leftLowerLeg', foot: 'leftFoot' },
+  { limb: 'rightLeg', upper: 'rightUpperLeg', lower: 'rightLowerLeg', foot: 'rightFoot' },
 ];
 
 /** Tunables, in metres and seconds (lengths scale with the character's leg). */
@@ -43,12 +44,14 @@ export const FOOTING = {
   liftLegs: 0.075,
   /** A step lands ahead of where the keys put the foot by the body's velocity times this. */
   leadSec: 0.16,
+  /** Counter-rotate locked ankle X pitch so planted boots sit flat on the ground in deep lunges. */
+  levelLockedFeet: true,
 };
 
 export interface FootingTrack {
   hz: number;
   samples: number;
-  /** Per actor: samples x 12 leg rotations in degrees (left upper, left lower, right upper, right lower). */
+  /** Per actor: samples x 18 leg+foot rotations in degrees (left upper/lower/foot, right upper/lower/foot). */
   legs: Record<string, Float32Array>;
   /** Per actor: bit 0 = left foot held by footing, bit 1 = right foot. */
   held: Record<string, Uint8Array>;
@@ -62,6 +65,19 @@ type FootState =
 
 const smooth = (u: number) => u * u * (3 - 2 * u);
 const D2R = Math.PI / 180;
+const R2D = 180 / Math.PI;
+
+/** Counter-pitch (degrees around local +X) that levels a boot sole parallel to the XZ ground plane. */
+function computeLevelFootPitchDeg(shinWorldQuat: THREE.Quaternion, respectAnatomy: boolean, footBone: BoneName): number {
+  const footFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(shinWorldQuat);
+  const footUp = new THREE.Vector3(0, 1, 0).applyQuaternion(shinWorldQuat);
+  let rxDeg = Math.atan2(footFwd.y, footUp.y) * R2D;
+  if (respectAnatomy) {
+    const lim = HUMAN_BONE_LIMITS[footBone];
+    rxDeg = Math.max(lim.min[0], Math.min(lim.max[0], rxDeg));
+  }
+  return rxDeg;
+}
 
 /**
  * Puts a foot on a target by turning the thigh and bending the knee; the shin's side angles stay as
@@ -174,7 +190,12 @@ function solveLinear(A: number[][], b: number[]): number[] | null {
 }
 
 /** Bakes the footing for every actor in slices (yield = one sample of one actor), for the viewport. */
-export function* footingTrackJob(shot: ShotState, collision: CollisionTrack | null, chunk = 30): Generator<number, FootingTrack, void> {
+export function* footingTrackJob(
+  shot: ShotState,
+  collision: CollisionTrack | null,
+  chunk = 30,
+  levelLockedFeet = FOOTING.levelLockedFeet
+): Generator<number, FootingTrack, void> {
   const hz = collisionTrackHz(shot);
   const samples = Math.floor(shot.duration * hz) + 1;
   const legs: Record<string, Float32Array> = {};
@@ -182,14 +203,14 @@ export function* footingTrackJob(shot: ShotState, collision: CollisionTrack | nu
   let n = 0;
   for (const actor of shot.actors) {
     const id = actor.character.id;
-    const out = new Float32Array(samples * 12);
+    const out = new Float32Array(samples * LEG_STRIDE);
     const flags = new Uint8Array(samples);
     const body = new AnimeDummyRig(actor.character);
     const look = (p: PoseData) => {
       body.applyPose(p, shot.respectAnatomy);
       const w = (b: BoneName) => body.bones[b].getWorldPosition(new THREE.Vector3());
       return {
-        foot: FEET.map((f) => LIMB_DEFS[f.limb].effector.clone().applyMatrix4(body.bones[f.lower].matrixWorld)),
+        foot: FEET.map((f) => LIMB_DEFS[f.limb].endEffector.clone().applyMatrix4(body.bones[f.foot].matrixWorld)),
         hip: FEET.map((f) => w(f.upper)),
         knee: FEET.map((f) => w(f.lower)),
       };
@@ -229,7 +250,8 @@ export function* footingTrackJob(shot: ShotState, collision: CollisionTrack | nu
       vel.copy(nextRoot).sub(root).multiplyScalar(hz);
       if (prevRoot) vel.lerp(root.clone().sub(prevRoot).multiplyScalar(hz), 0.5);
       prevRoot = root;
-      const dashing = vel.length() > FOOTING.dashSpeed;
+      const fallen = Math.abs(pose.bones.hips[0]) >= 50 || Math.abs(pose.bones.hips[2]) >= 45;
+      const dashing = vel.length() > FOOTING.dashSpeed || fallen;
 
       const keyFoot = rep.foot;
       const hipJoint = rep.hip;
@@ -338,23 +360,38 @@ export function* footingTrackJob(shot: ShotState, collision: CollisionTrack | nu
       // (the body still holds the keyed pose from look() above: the solve reads the hips from it)
       const bones = { ...pose.bones };
       let flag = 0;
+      const shinQuat = new THREE.Quaternion();
       for (let k = 0; k < 2; k++) {
+        const f = FEET[k];
         const target = targets[k];
         if (!target || target.distanceTo(keyFoot[k]) < 0.002) {
           prevSolve[k] = null;
-          continue;
+        } else {
+          flag |= 1 << k;
+          const angles = solveLeg(body, f.upper, f.lower, LIMB_DEFS[f.limb].effector, target, pose.bones[f.upper], pose.bones[f.lower], prevSolve[k], shot.respectAnatomy);
+          prevSolve[k] = angles;
+          bones[f.upper] = [angles[0], angles[1], angles[2]];
+          bones[f.lower] = [angles[3], pose.bones[f.lower][1], pose.bones[f.lower][2]];
         }
-        flag |= 1 << k;
-        const f = FEET[k];
-        const angles = solveLeg(body, f.upper, f.lower, LIMB_DEFS[f.limb].effector, target, pose.bones[f.upper], pose.bones[f.lower], prevSolve[k], shot.respectAnatomy);
-        prevSolve[k] = angles;
-        bones[f.upper] = [angles[0], angles[1], angles[2]];
-        bones[f.lower] = [angles[3], pose.bones[f.lower][1], pose.bones[f.lower][2]];
+        // Optionally counter-rotate locked ankles so planted boots sit flat instead of tilting into the ground
+        if (levelLockedFeet && weight[k] > 0 && state[k].kind === 'locked') {
+          const keyedFoot = pose.bones[f.foot] ?? [0, 0, 0];
+          if (Math.abs(keyedFoot[0]) < 1e-3) {
+            const ur = bones[f.upper];
+            const lr = bones[f.lower];
+            body.bones[f.upper].rotation.set(ur[0] * D2R, ur[1] * D2R, ur[2] * D2R);
+            body.bones[f.lower].rotation.set(lr[0] * D2R, lr[1] * D2R, lr[2] * D2R);
+            body.bones[f.lower].updateWorldMatrix(true, false);
+            body.bones[f.lower].getWorldQuaternion(shinQuat);
+            const levelX = computeLevelFootPitchDeg(shinQuat, shot.respectAnatomy, f.foot);
+            bones[f.foot] = [levelX * smooth(weight[k]), keyedFoot[1], keyedFoot[2]];
+          }
+        }
       }
       const solved = { ...pose, bones };
-      const o = i * 12;
+      const o = i * LEG_STRIDE;
       LEG_BONES.forEach((b, j) => {
-        const r = solved.bones[b];
+        const r = solved.bones[b] ?? [0, 0, 0];
         out[o + j * 3] = r[0];
         out[o + j * 3 + 1] = r[1];
         out[o + j * 3 + 2] = r[2];
@@ -369,26 +406,32 @@ export function* footingTrackJob(shot: ShotState, collision: CollisionTrack | nu
   return { hz, samples, legs, held };
 }
 
-export function bakeFootingTrack(shot: ShotState, collision: CollisionTrack | null): FootingTrack {
-  const job = footingTrackJob(shot, collision, Number.MAX_SAFE_INTEGER);
+export function bakeFootingTrack(
+  shot: ShotState,
+  collision: CollisionTrack | null,
+  levelLockedFeet = FOOTING.levelLockedFeet
+): FootingTrack {
+  const job = footingTrackJob(shot, collision, Number.MAX_SAFE_INTEGER, levelLockedFeet);
   let r = job.next();
   while (!r.done) r = job.next();
   return r.value;
 }
 
-/** Leg rotations for an actor at a pose time (linear between samples); null where footing has none. */
+/** Leg + ankle rotations for an actor at a pose time (linear between samples); null where footing has none. */
 export function sampleFootingTrack(track: FootingTrack, actorId: string, poseTime: number): Float32Array | null {
   const legs = track.legs[actorId];
   if (!legs) return null;
   const f = Math.max(0, Math.min(track.samples - 1, poseTime * track.hz));
   const i = Math.min(track.samples - 2, Math.floor(f));
-  const out = new Float32Array(12);
+  const out = new Float32Array(LEG_STRIDE);
   if (i < 0) {
-    out.set(legs.subarray(0, 12));
+    out.set(legs.subarray(0, LEG_STRIDE));
     return out;
   }
   const u = f - i;
-  for (let j = 0; j < 12; j++) out[j] = legs[i * 12 + j] + (legs[i * 12 + 12 + j] - legs[i * 12 + j]) * u;
+  for (let j = 0; j < LEG_STRIDE; j++) {
+    out[j] = legs[i * LEG_STRIDE + j] + (legs[i * LEG_STRIDE + LEG_STRIDE + j] - legs[i * LEG_STRIDE + j]) * u;
+  }
   return out;
 }
 

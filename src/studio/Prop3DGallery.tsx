@@ -124,11 +124,13 @@ function applyPreviewOrientation(pivot: THREE.Group, entry: GalleryPropEntry) {
   } else if (
     entry.category === 'Blade' ||
     id === 'katana' ||
+    id === 'bokken' ||
     id === 'wakizashi' ||
     id === 'odachi' ||
     id === 'saya' ||
     id === 'naginata' ||
     id === 'yari' ||
+    id === 'bo_staff' ||
     id === 'kanabo' ||
     id === 'yumi' ||
     id === 'kunai' ||

@@ -14,35 +14,51 @@ export type LimbId = 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
 
 export const LIMB_DEFS: Record<
   LimbId,
-  { upper: BoneName; lower: BoneName; effector: THREE.Vector3; label: string; isLeg: boolean }
+  {
+    upper: BoneName;
+    lower: BoneName;
+    end: BoneName;
+    effector: THREE.Vector3;
+    endEffector: THREE.Vector3;
+    label: string;
+    isLeg: boolean;
+  }
 > = {
-  // Hand: the grip / prop socket on the forearm
+  // Hand: the grip / prop socket (under leftHand/rightHand at y=-0.25 from forearm)
   leftArm: {
     upper: 'leftUpperArm',
     lower: 'leftLowerArm',
+    end: 'leftHand',
     effector: new THREE.Vector3(0, -0.28, 0.055),
+    endEffector: new THREE.Vector3(0, -0.03, 0.055),
     label: 'left hand grip',
     isLeg: false,
   },
   rightArm: {
     upper: 'rightUpperArm',
     lower: 'rightLowerArm',
+    end: 'rightHand',
     effector: new THREE.Vector3(0, -0.28, 0.055),
+    endEffector: new THREE.Vector3(0, -0.03, 0.055),
     label: 'right hand grip',
     isLeg: false,
   },
-  // Foot: bottom of the boot sole, so a target with y = 0 plants the foot on the ground
+  // Foot: bottom of the boot sole (under leftFoot/rightFoot at y=-0.41 from shin), so y = 0 plants the foot
   leftLeg: {
     upper: 'leftUpperLeg',
     lower: 'leftLowerLeg',
+    end: 'leftFoot',
     effector: new THREE.Vector3(0, -0.459, 0.045),
+    endEffector: new THREE.Vector3(0, -0.049, 0.045),
     label: 'left foot sole',
     isLeg: true,
   },
   rightLeg: {
     upper: 'rightUpperLeg',
     lower: 'rightLowerLeg',
+    end: 'rightFoot',
     effector: new THREE.Vector3(0, -0.459, 0.045),
+    endEffector: new THREE.Vector3(0, -0.049, 0.045),
     label: 'right foot sole',
     isLeg: true,
   },
@@ -81,6 +97,10 @@ export interface FullPoseIkRequest {
   leftHand?: Vec3;
   rightFoot?: Vec3;
   leftFoot?: Vec3;
+  rightWrist?: Vec3;
+  leftWrist?: Vec3;
+  rightAnkle?: Vec3;
+  leftAnkle?: Vec3;
   poleHints?: Partial<Record<LimbId, Vec3>>;
   lookAt?: Vec3;
   chestLookWeight?: number;
@@ -111,7 +131,7 @@ export class HeadlessRig {
   effectorWorld(limb: LimbId): THREE.Vector3 {
     const def = LIMB_DEFS[limb];
     this.rig.root.updateMatrixWorld(true);
-    return def.effector.clone().applyMatrix4(this.rig.bones[def.lower].matrixWorld);
+    return def.endEffector.clone().applyMatrix4(this.rig.bones[def.end].matrixWorld);
   }
 
   /** World position of the secondary grip point on the right-hand weapon hilt (for two-handed stances). */
@@ -372,6 +392,13 @@ export class HeadlessRig {
 
     if (req.rootPos) pose.rootPos = [...req.rootPos];
     if (req.facingDeg !== undefined) pose.bones.hips = [pose.bones.hips[0], req.facingDeg, pose.bones.hips[2]];
+    if (req.rightWrist) pose.bones.rightHand = [...req.rightWrist];
+    if (req.leftWrist) pose.bones.leftHand = [...req.leftWrist];
+    if (req.rightAnkle) pose.bones.rightFoot = [...req.rightAnkle];
+    if (req.leftAnkle) pose.bones.leftFoot = [...req.leftAnkle];
+    if (respectAnatomy && (req.rightWrist || req.leftWrist || req.rightAnkle || req.leftAnkle)) {
+      pose = clampPoseToHumanLimits(pose);
+    }
 
     if (req.lookAt) {
       pose = this.solveLookAt(pose, req.lookAt, respectAnatomy, req.chestLookWeight ?? 0.35);

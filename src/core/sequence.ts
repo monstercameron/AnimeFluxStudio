@@ -14,26 +14,40 @@ export function exactRate(fps:number){return ntscRates.find(n=>Math.abs(n-fps)<.
 export const rateLabel=(fps:number)=>Number.isInteger(fps)?String(fps):String(Number(fps.toFixed(3)));
 export const rateFraction=(fps:number)=>Number.isInteger(fps)?String(fps):Math.round(fps*1001)+'/1001';
 export const outputResolutions=[480,720,1080,1440,2160] as const;
-export const transitionNames={dissolve:'Cross dissolve',wipe:'Wipe right',fade:'Fade in from black'} as const;
-export const transitionSchema=z.object({kind:z.enum(['dissolve','wipe','fade']),seconds:z.number().positive().max(10)});
+export const transitionNames={dissolve:'Cross dissolve',wipe:'Wipe right',fade:'Fade in from black',dip_to_white:'Dip to white'} as const;
+export const transitionSchema=z.object({kind:z.enum(['dissolve','wipe','fade','dip_to_white']),seconds:z.number().positive().max(10)});
 export const anchors=['top-left','top','top-right','center','bottom-left','bottom','bottom-right'] as const;
+export const layerBlends=['normal','screen','add','multiply'] as const;
+const layerBlend=z.enum(layerBlends).optional();
 const layerBase=z.object({
   start:z.number().nonnegative().describe('Absolute sequence seconds, inclusive.'),
   end:z.number().positive().describe('Absolute sequence seconds, exclusive.'),
   anchor:z.enum(anchors).optional(),
+  fadeIn:z.number().nonnegative().max(10).optional().describe('Optional fade-in duration in seconds.'),
+  fadeOut:z.number().nonnegative().max(10).optional().describe('Optional fade-out duration in seconds.'),
+  hidden:z.boolean().optional().describe('When true, layer is hidden from preview and export without deleting it.'),
 });
 const textFields={text:z.string().trim().min(1).max(4000),color:z.string().regex(/^#[a-f\d]{6}$/i).optional(),
   size:z.number().min(.02).max(.18).optional().describe('Font size as a fraction of the canvas height.')};
 const subtitleLayer=layerBase.extend({kind:z.literal('subtitle'),cueId:z.string().uuid().optional(),...textFields}).strict();
 const titleLayer=layerBase.extend({kind:z.literal('title'),...textFields}).strict();
 const imageLayer=layerBase.extend({kind:z.literal('image'),path:z.string().min(1),scale:z.number().min(.02).max(1).optional(),
-  opacity:z.number().min(0).max(1).optional()}).strict();
+  opacity:z.number().min(0).max(1).optional(),blend:layerBlend}).strict();
+const videoLayer=layerBase.extend({
+  kind:z.literal('video'),
+  path:z.string().min(1),
+  sourceStart:z.number().nonnegative().optional(),
+  loop:z.boolean().optional(),
+  scale:z.number().min(.02).max(1).optional(),
+  opacity:z.number().min(0).max(1).optional(),
+  blend:layerBlend,
+}).strict();
 const validRange=(l:{start:number;end:number})=>l.end>l.start;
-export const layerContent=z.discriminatedUnion('kind',[subtitleLayer,titleLayer,imageLayer]).refine(validRange,'Layer end must follow its start.');
+export const layerContent=z.discriminatedUnion('kind',[subtitleLayer,titleLayer,imageLayer,videoLayer]).refine(validRange,'Layer end must follow its start.');
 export type LayerContent=z.infer<typeof layerContent>;
 export type CutLayer=LayerContent & {id:string};
 const layerId={id:z.string().uuid()};
-const savedLayer=z.discriminatedUnion('kind',[subtitleLayer.extend(layerId),titleLayer.extend(layerId),imageLayer.extend(layerId)]).refine(validRange,'Layer end must follow its start.');
+const savedLayer=z.discriminatedUnion('kind',[subtitleLayer.extend(layerId),titleLayer.extend(layerId),imageLayer.extend(layerId),videoLayer.extend(layerId)]).refine(validRange,'Layer end must follow its start.');
 export const layerAnchor=(layer:LayerContent)=>layer.anchor ?? (layer.kind==='subtitle'?'bottom':layer.kind==='image'?'top-right':'center');
 export function layerFrames(layer:LayerContent,fps:number) {
   const start=Math.round(layer.start*fps);
@@ -50,6 +64,16 @@ export const markerSchema=z.object({
   seconds:z.number().nonnegative().describe('Absolute time from the start of the sequence.'),
   note:noteSchema.optional(),
 });
+export const clipTransformSchema=z.object({
+  scale:z.number().min(1).max(3).default(1),
+  panX:z.number().min(-1).max(1).default(0),
+  panY:z.number().min(-1).max(1).default(0),
+  endScale:z.number().min(1).max(3).optional(),
+  endPanX:z.number().min(-1).max(1).optional(),
+  endPanY:z.number().min(-1).max(1).optional(),
+  rotateDeg:z.number().min(-45).max(45).optional(),
+}).strict();
+export type ClipTransform=z.infer<typeof clipTransformSchema>;
 export const clipSchema=z.object({
   ...adjustmentFields,
   label:z.string().trim().min(1).max(160).optional(),placeholder:z.literal(true).optional(),
@@ -59,6 +83,10 @@ export const clipSchema=z.object({
   effect:z.enum(['none','cel','ink','impact']),twos:z.boolean(),mute:z.boolean(),
   impactFrames:z.literal(1).optional(),
   transition:transitionSchema.optional(),
+  transform:clipTransformSchema.optional(),
+  speed:z.number().min(0.25).max(4).optional(),
+  freezeStart:z.number().nonnegative().max(15).optional(),
+  freezeEnd:z.number().nonnegative().max(15).optional(),
 });
 export const sequenceSchema=z.object({
   ...adjustmentFields,
@@ -115,7 +143,7 @@ export function outputDimensions(seq:Pick<Sequence,'ratio'|'resolution'>,preview
 export type CutClip=z.infer<typeof clipSchema>;
 export type CutMarker=z.infer<typeof markerSchema>;
 export const blankSequence=():Sequence=>({name:'Untitled sequence',ratio:'16:9',fps:24,fit:'fit',clips:[],markers:[],layers:[],audioCues:[],buses:{}});
-export const clipFrames=(clip:CutClip,fps:number)=>Math.max(1,Math.round((clip.end-clip.start)*fps));
+export const clipFrames=(clip:CutClip,fps:number)=>Math.max(1,Math.round(((clip.end-clip.start)/(clip.speed ?? 1)+(clip.freezeStart ?? 0)+(clip.freezeEnd ?? 0))*fps));
 export const markerFrame=(marker:CutMarker,fps:number)=>Math.round(marker.seconds*fps);
 export const markerEndFrame=(marker:CutMarker,fps:number)=>markerFrame(marker,fps)+Math.max(1,Math.round((marker.note?.duration ?? 0)*fps));
 export function clipAtFrame(seq:Sequence,frame:number) {
@@ -129,14 +157,20 @@ export function clipAtFrame(seq:Sequence,frame:number) {
 // A split preserves the existing look, including any remaining frames of a flash.
 export function splitClip(clip:CutClip,offset:number,fps:number) {
   if(!Number.isInteger(offset) || offset<=0 || offset>=clipFrames(clip,fps))throw Error('Split frame must be inside the clip.');
-  const at=clip.start+offset/fps;
-  const right={...clip,id:crypto.randomUUID(),start:at};
-  delete right.transition;
+  const speed=clip.speed ?? 1,freezeStart=clip.freezeStart ?? 0,playDur=(clip.end-clip.start)/speed;
+  const splitSec=offset/fps;
+  if(freezeStart>0 && splitSec<=freezeStart || (clip.freezeEnd ?? 0)>0 && splitSec>=freezeStart+playDur) {
+    throw Error('Split frame must be inside the playing portion of the clip.');
+  }
+  const at=clip.start+(splitSec-freezeStart)*speed;
+  const left:CutClip={...clip,end:at};delete left.freezeEnd;
+  const right:CutClip={...clip,id:crypto.randomUUID(),start:at};
+  delete right.transition;delete right.freezeStart;
   if(clip.effect==='impact') {
     if(offset<(clip.impactFrames ?? 2))right.impactFrames=1;
     else {right.effect='none';delete right.impactFrames;}
   }
-  return [{...clip,end:at},right] as const;
+  return [left,right] as const;
 }
 export function editAtMarker(seq:Sequence,marker:CutMarker,effect?:CutClip['effect']):Sequence {
   const target=clipAtFrame(seq,markerFrame(marker,seq.fps));

@@ -26,6 +26,10 @@ export const HUMAN_BONE_LIMITS: Record<BoneName, BoneLimits> = {
   leftLowerArm: { min: [-142, -80, -8], max: [0, 80, 8] },
   rightLowerArm: { min: [-142, -80, -8], max: [0, 80, 8] },
 
+  // Wrists: flexion/extension X [-75, 75], twist/pronation Y [-45, 45], radial/ulnar deviation Z [-35, 35]
+  leftHand: { min: [-75, -45, -35], max: [75, 45, 35] },
+  rightHand: { min: [-75, -45, -35], max: [75, 45, 35] },
+
   // Hips/Thighs: prevent thighs clipping through each other on Z
   leftUpperLeg: { min: [-122, -32, -6], max: [48, 42, 62] },
   rightUpperLeg: { min: [-122, -42, -62], max: [48, 32, 6] },
@@ -33,6 +37,10 @@ export const HUMAN_BONE_LIMITS: Record<BoneName, BoneLimits> = {
   // Knees: hinge flexion only (positive X = bend backward, never bend forward < 0)
   leftLowerLeg: { min: [0, -10, -4], max: [142, 10, 4] },
   rightLowerLeg: { min: [0, -10, -4], max: [142, 10, 4] },
+
+  // Ankles: dorsiflexion/plantarflexion X [-45, 65], yaw Y [-25, 25], inversion/eversion Z [-30, 30]
+  leftFoot: { min: [-45, -25, -30], max: [65, 25, 30] },
+  rightFoot: { min: [-45, -25, -30], max: [65, 25, 30] },
 };
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -73,7 +81,8 @@ export function clampPoseToHumanLimits(pose: PoseData): PoseData {
     bones[b.name] = clampBoneRotation(b.name, pose.bones[b.name] ?? [0, 0, 0]);
   }
   return {
-    rootPos: [pose.rootPos[0], Math.max(-0.55, pose.rootPos[1]), pose.rootPos[2]],
+    // Allow prone/supine fallen poses down to floor contact (hips base ~0.96 m -> min ~0.04 m) without underground sinks.
+    rootPos: [pose.rootPos[0], Math.max(-0.92, pose.rootPos[1]), pose.rootPos[2]],
     bones,
   };
 }

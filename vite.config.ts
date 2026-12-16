@@ -8,7 +8,7 @@ export default defineConfig({
     port: 5173,
     strictPort: false,
     watch: {
-      ignored: ['**/local-h3/**', '**/local-stable-audio/**', '**/exports/**', '**/.cache/**'],
+      ignored: ['**/local-h3/**', '**/local-stable-audio/**', '**/exports/**', '**/backups/**', '**/logs/**', '**/.cache/**', '**/*.sqlite*'],
     },
   },
 });

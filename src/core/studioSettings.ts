@@ -73,6 +73,10 @@ export const SHEET_SIZES: Choice[] = [
 
 export const VIDEO_MODELS: Choice[] = [
   { id: 'minimax-h3-local', name: 'MiniMax H3, on this computer' },
+  { id: 'kling-4.5-i2v', name: 'Kling 4.5 Preview (Image to Video), on fal.ai' },
+  { id: 'kling-4.5-t2v', name: 'Kling 4.5 Preview (Text to Video), on fal.ai' },
+  { id: 'kling-4.0-r2v', name: 'Kling 4.0 Reference to Video (V2V), on fal.ai' },
+  { id: 'kling-4.0-flash-r2v', name: 'Kling 4.0 Flash Reference to Video (V2V), on fal.ai' },
   { id: 'seedance-2.5-us', name: 'Seedance 2.5, on fal.ai' },
   { id: 'seedance-2.5-flash', name: 'Seedance 2.5 Flash, for drafts, on fal.ai' },
   { id: 'seedance-2.0', name: 'Seedance 2.0, on fal.ai' },

@@ -15,7 +15,12 @@ import { fxModule } from './tools/fx';
 import { seedanceModule } from './tools/seedance';
 import { charactersModule } from './tools/characters';
 import { audioModule } from './tools/audio';
+import { audioIntelModule } from './tools/audioIntel';
 import { videoModule } from './tools/video';
+import { videoIntelModule } from './tools/videoIntel';
+import { directorStylesModule } from './tools/directorStyles';
+import { klingPromptModule } from './tools/klingPrompt';
+import { visualQaModule } from './tools/visualQa';
 import { environmentModule } from './tools/environment';
 import { ikModule } from './tools/ik';
 import { physicsModule } from './tools/physics';
@@ -56,7 +61,12 @@ const TOOL_MODULES: McpToolModule[] = [
   worldBibleModule,
   seriesModule,
   audioModule,
+  audioIntelModule,
   videoModule,
+  videoIntelModule,
+  directorStylesModule,
+  klingPromptModule,
+  visualQaModule,
   galleryModule,
   sequenceModule,
   scenesModule,

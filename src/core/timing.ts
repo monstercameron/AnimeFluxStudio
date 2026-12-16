@@ -110,12 +110,27 @@ export function evaluatePoseAtTime(
     return { rootPos: [0, 0, 0], bones: zeroBones };
   }
 
-  const t = stepped ? quantizeAnimeTime(timeSec, fps, cadence) : Math.max(0, timeSec);
+  const rawTime = Math.max(0, timeSec);
+  let t = rawTime;
+  if (stepped) {
+    if (rawTime <= sorted[0].time || rawTime >= sorted[sorted.length - 1].time) {
+      t = quantizeAnimeTime(rawTime, fps, cadence);
+    } else {
+      let segIdx = 0;
+      while (segIdx < sorted.length - 2 && rawTime >= sorted[segIdx + 1].time - 1e-9) segIdx++;
+      const segKey = sorted[segIdx];
+      if (segKey.cadence !== undefined) {
+        t = segKey.time + quantizeAnimeTime(rawTime - segKey.time, fps, segKey.cadence);
+      } else {
+        t = quantizeAnimeTime(rawTime, fps, cadence);
+      }
+    }
+  }
   if (t <= sorted[0].time) return clonePose(sorted[0].pose);
   if (t >= sorted[sorted.length - 1].time) return clonePose(sorted[sorted.length - 1].pose);
 
   let i = 0;
-  while (i < sorted.length - 2 && t > sorted[i + 1].time) i++;
+  while (i < sorted.length - 2 && t >= sorted[i + 1].time - 1e-9) i++;
   const k0 = sorted[i];
   const k1 = sorted[i + 1];
   const span = Math.max(0.0001, k1.time - k0.time);

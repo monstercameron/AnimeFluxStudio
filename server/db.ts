@@ -302,6 +302,7 @@ export class AnimeFluxDB {
         time_sec REAL NOT NULL,
         label TEXT NOT NULL,
         easing TEXT NOT NULL,
+        cadence INTEGER,
         root_x REAL NOT NULL,
         root_y REAL NOT NULL,
         root_z REAL NOT NULL,
@@ -329,6 +330,24 @@ export class AnimeFluxDB {
         preset_id TEXT NOT NULL,
         target_actor_id TEXT NOT NULL,
         act_label TEXT NOT NULL,
+        end_preset_id TEXT,
+        custom_pos_x REAL,
+        custom_pos_y REAL,
+        custom_pos_z REAL,
+        custom_target_x REAL,
+        custom_target_y REAL,
+        custom_target_z REAL,
+        end_pos_x REAL,
+        end_pos_y REAL,
+        end_pos_z REAL,
+        end_target_x REAL,
+        end_target_y REAL,
+        end_target_z REAL,
+        fov_mm REAL,
+        end_fov_mm REAL,
+        dutch_deg REAL,
+        end_dutch_deg REAL,
+        camera_easing TEXT,
         FOREIGN KEY (shot_id) REFERENCES shots(id) ON DELETE CASCADE
       );
 
@@ -534,6 +553,39 @@ export class AnimeFluxDB {
     if (!voiceColNames.has('reference_text')) {
       this.db.exec('ALTER TABLE character_voices ADD COLUMN reference_text TEXT');
       log.info('db.migrated', { table: 'character_voices', column: 'reference_text' });
+    }
+    const kfCols = this.db.prepare('PRAGMA table_info(keyframes)').all() as Array<{ name: string }>;
+    if (!kfCols.some((c) => c.name === 'cadence')) {
+      this.db.exec('ALTER TABLE keyframes ADD COLUMN cadence INTEGER');
+      log.info('db.migrated', { table: 'keyframes', column: 'cadence' });
+    }
+    const cutCols = this.db.prepare('PRAGMA table_info(camera_cuts)').all() as Array<{ name: string }>;
+    const cutColNames = new Set(cutCols.map((c) => c.name));
+    const animatedCutCols: Array<[string, string]> = [
+      ['end_preset_id', 'TEXT'],
+      ['custom_pos_x', 'REAL'],
+      ['custom_pos_y', 'REAL'],
+      ['custom_pos_z', 'REAL'],
+      ['custom_target_x', 'REAL'],
+      ['custom_target_y', 'REAL'],
+      ['custom_target_z', 'REAL'],
+      ['end_pos_x', 'REAL'],
+      ['end_pos_y', 'REAL'],
+      ['end_pos_z', 'REAL'],
+      ['end_target_x', 'REAL'],
+      ['end_target_y', 'REAL'],
+      ['end_target_z', 'REAL'],
+      ['fov_mm', 'REAL'],
+      ['end_fov_mm', 'REAL'],
+      ['dutch_deg', 'REAL'],
+      ['end_dutch_deg', 'REAL'],
+      ['camera_easing', 'TEXT'],
+    ];
+    for (const [colName, colType] of animatedCutCols) {
+      if (!cutColNames.has(colName)) {
+        this.db.exec(`ALTER TABLE camera_cuts ADD COLUMN ${colName} ${colType}`);
+        log.info('db.migrated', { table: 'camera_cuts', column: colName });
+      }
     }
   }
 
@@ -1377,7 +1429,7 @@ export class AnimeFluxDB {
         for (const b of BONE_LIST) boneMap[b.name] = [0, 0, 0];
       }
       const list = kfsByActor.get(actorId) ?? [];
-      list.push({
+      const kf: Keyframe = {
         id: kfId,
         time: Number(kr.time_sec),
         label: String(kr.label),
@@ -1386,7 +1438,12 @@ export class AnimeFluxDB {
           rootPos: [Number(kr.root_x), Number(kr.root_y), Number(kr.root_z)],
           bones: boneMap,
         },
-      });
+      };
+      if (kr.cadence !== null && kr.cadence !== undefined) {
+        const c = Number(kr.cadence);
+        if (c === 1 || c === 2 || c === 3 || c === 4) kf.cadence = c;
+      }
+      list.push(kf);
       kfsByActor.set(actorId, list);
     }
 
@@ -1419,14 +1476,34 @@ export class AnimeFluxDB {
       .prepare('SELECT * FROM camera_cuts WHERE shot_id = ? ORDER BY start_time ASC')
       .all(shotId) as Array<Record<string, unknown>>;
 
-    const cameraCuts: CameraCut[] = cutRows.map((c) => ({
-      id: String(c.id),
-      startTime: Number(c.start_time),
-      endTime: Number(c.end_time),
-      presetId: String(c.preset_id) as CameraPresetId,
-      targetActorId: String(c.target_actor_id),
-      actLabel: String(c.act_label),
-    }));
+    const readVec3 = (x: unknown, y: unknown, z: unknown): Vec3 | undefined =>
+      x != null && y != null && z != null ? [Number(x), Number(y), Number(z)] : undefined;
+
+    const cameraCuts: CameraCut[] = cutRows.map((c) => {
+      const cut: CameraCut = {
+        id: String(c.id),
+        startTime: Number(c.start_time),
+        endTime: Number(c.end_time),
+        presetId: String(c.preset_id) as CameraPresetId,
+        targetActorId: String(c.target_actor_id),
+        actLabel: String(c.act_label),
+      };
+      if (c.end_preset_id != null) cut.endPresetId = String(c.end_preset_id) as CameraPresetId;
+      const customPos = readVec3(c.custom_pos_x, c.custom_pos_y, c.custom_pos_z);
+      if (customPos) cut.customPos = customPos;
+      const customTarget = readVec3(c.custom_target_x, c.custom_target_y, c.custom_target_z);
+      if (customTarget) cut.customTarget = customTarget;
+      const endPos = readVec3(c.end_pos_x, c.end_pos_y, c.end_pos_z);
+      if (endPos) cut.endPos = endPos;
+      const endTarget = readVec3(c.end_target_x, c.end_target_y, c.end_target_z);
+      if (endTarget) cut.endTarget = endTarget;
+      if (c.fov_mm != null) cut.fovMm = Number(c.fov_mm);
+      if (c.end_fov_mm != null) cut.endFovMm = Number(c.end_fov_mm);
+      if (c.dutch_deg != null) cut.dutchDeg = Number(c.dutch_deg);
+      if (c.end_dutch_deg != null) cut.endDutchDeg = Number(c.end_dutch_deg);
+      if (c.camera_easing != null) cut.cameraEasing = String(c.camera_easing) as EasingType;
+      return cut;
+    });
 
     const fxRows = this.db
       .prepare('SELECT * FROM fx_macros WHERE shot_id = ? ORDER BY start_time ASC')
@@ -1520,6 +1597,8 @@ export class AnimeFluxDB {
       if (newShotSeries) this.db.prepare('UPDATE shots SET series_id = ? WHERE id = ?').run(newShotSeries, shotId);
 
       // Replace normalized child rows cleanly inside the transaction
+      this.db.prepare('DELETE FROM keyframe_bones WHERE keyframe_id IN (SELECT id FROM keyframes WHERE shot_id = ?)').run(shotId);
+      this.db.prepare('DELETE FROM keyframes WHERE shot_id = ?').run(shotId);
       this.db.prepare('DELETE FROM actors WHERE shot_id = ?').run(shotId);
       this.db.prepare('DELETE FROM camera_cuts WHERE shot_id = ?').run(shotId);
       this.db.prepare('DELETE FROM fx_macros WHERE shot_id = ?').run(shotId);
@@ -1535,8 +1614,8 @@ export class AnimeFluxDB {
 
       const insKf = this.db.prepare(`
         INSERT INTO keyframes (
-          id, shot_id, actor_id, time_sec, label, easing, root_x, root_y, root_z
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          id, shot_id, actor_id, time_sec, label, easing, cadence, root_x, root_y, root_z
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       const insBone = this.db.prepare(`
@@ -1593,6 +1672,7 @@ export class AnimeFluxDB {
             kf.time,
             kf.label,
             kf.easing,
+            kf.cadence ?? null,
             kf.pose.rootPos[0],
             kf.pose.rootPos[1],
             kf.pose.rootPos[2]
@@ -1605,11 +1685,44 @@ export class AnimeFluxDB {
       });
 
       const insCut = this.db.prepare(`
-        INSERT INTO camera_cuts (id, shot_id, start_time, end_time, preset_id, target_actor_id, act_label)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO camera_cuts (
+          id, shot_id, start_time, end_time, preset_id, target_actor_id, act_label,
+          end_preset_id,
+          custom_pos_x, custom_pos_y, custom_pos_z,
+          custom_target_x, custom_target_y, custom_target_z,
+          end_pos_x, end_pos_y, end_pos_z,
+          end_target_x, end_target_y, end_target_z,
+          fov_mm, end_fov_mm, dutch_deg, end_dutch_deg, camera_easing
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const cut of shot.cameraCuts) {
-        insCut.run(cut.id, shotId, cut.startTime, cut.endTime, cut.presetId, cut.targetActorId, cut.actLabel);
+        insCut.run(
+          cut.id,
+          shotId,
+          cut.startTime,
+          cut.endTime,
+          cut.presetId,
+          cut.targetActorId,
+          cut.actLabel,
+          cut.endPresetId ?? null,
+          cut.customPos ? cut.customPos[0] : null,
+          cut.customPos ? cut.customPos[1] : null,
+          cut.customPos ? cut.customPos[2] : null,
+          cut.customTarget ? cut.customTarget[0] : null,
+          cut.customTarget ? cut.customTarget[1] : null,
+          cut.customTarget ? cut.customTarget[2] : null,
+          cut.endPos ? cut.endPos[0] : null,
+          cut.endPos ? cut.endPos[1] : null,
+          cut.endPos ? cut.endPos[2] : null,
+          cut.endTarget ? cut.endTarget[0] : null,
+          cut.endTarget ? cut.endTarget[1] : null,
+          cut.endTarget ? cut.endTarget[2] : null,
+          cut.fovMm ?? null,
+          cut.endFovMm ?? null,
+          cut.dutchDeg ?? null,
+          cut.endDutchDeg ?? null,
+          cut.cameraEasing ?? null
+        );
       }
 
       const insFx = this.db.prepare(`

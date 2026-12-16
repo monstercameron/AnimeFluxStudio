@@ -647,41 +647,93 @@ const stateOf = (done: number, total: number, note: string): StageState => ({
   note,
 });
 
-/** The places in the saved cut that clips come from, as gallery paths with forward slashes. */
-function savedCutPaths(db: DatabaseSync): Set<string> {
-  const paths = new Set<string>();
-  const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
-  for (const table of ['video_sequences', 'episode_cuts']) {
-    if (!exists.get(table)) continue;
-    const rows = db.prepare(`SELECT DISTINCT json_extract(clip.value, '$.path') AS path
-      FROM ${table}, json_each(data, '$.clips') AS clip WHERE series_id=? AND json_valid(data)`).all(currentSeriesId(db));
-    for (const row of rows) if (typeof row.path === 'string') paths.add(row.path.replace(/\\/g, '/').replace(/^\/+/, ''));
-  }
-  addCutShots(db, paths);
-  return paths;
+interface SavedCutInfo {
+  /** Gallery paths and `shot:<id>` entries for clips in any saved cut (excluding guide stand-ins). */
+  cut: Set<string>;
+  /** Gallery paths, shot ids and scene ids overlapped by unmuted non-dialogue (`sfx` or `music`) cues in a saved cut. */
+  soundPaths: Set<string>;
+  soundShots: Set<string>;
+  soundScenes: Set<string>;
 }
 
 /**
- * Adds the shots the saved cut says its clips show, as "shot:<id>" entries beside the paths. A take
- * is often trimmed, re-cut or moved into the edit's own folder before it is placed, so its file is
- * no longer the render's file; the clip still names the shot it came from. A clip that is one of
- * the shot's guide videos (a stand-in until the take exists) does not count.
+ * Reads the saved cuts (`video_sequences` and `episode_cuts`) for the current series once to collect:
+ * 1. Which renders and shots appear in the cut (`cut`: gallery paths plus `shot:<id>` for non-guide clips).
+ * 2. Which clips, shots and scenes are overlapped on the timeline by unmuted `sfx` or `music` cues.
  */
-function addCutShots(db: DatabaseSync, into: Set<string>): void {
+function savedCutInfo(db: DatabaseSync): SavedCutInfo {
+  const cut = new Set<string>();
+  const soundPaths = new Set<string>();
+  const soundShots = new Set<string>();
+  const soundScenes = new Set<string>();
   const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
   const guides = db.prepare('SELECT guide_path FROM video_renders WHERE shot_id = ? AND guide_path IS NOT NULL');
+  const seriesId = currentSeriesId(db);
+
   for (const table of ['video_sequences', 'episode_cuts']) {
     if (!exists.get(table)) continue;
-    const rows = db.prepare(`SELECT DISTINCT json_extract(clip.value, '$.shotId') AS shot, json_extract(clip.value, '$.path') AS path
-      FROM ${table}, json_each(data, '$.clips') AS clip WHERE series_id=? AND json_valid(data)`).all(currentSeriesId(db));
+    const rows = db
+      .prepare(`SELECT data FROM ${table} WHERE series_id = ? AND json_valid(data)`)
+      .all(seriesId) as Array<{ data: string }>;
+
     for (const row of rows) {
-      if (typeof row.shot !== 'string' || !row.shot || typeof row.path !== 'string') continue;
-      const path = row.path.replace(/\\/g, '/').replace(/^\/+/, '');
-      if (/(^|\/)(flat|depth|mask|matte|guide)-[^/]*$/.test(path)) continue;
-      if (guides.all(row.shot).some((g) => inCut(new Set([path]), String(g.guide_path)))) continue;
-      into.add(`shot:${row.shot}`);
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(row.data) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      const clips = Array.isArray(parsed?.clips) ? (parsed.clips as Array<Record<string, unknown>>) : [];
+      if (!clips.length) continue;
+
+      const rawFps = parsed?.fps;
+      const fps = typeof rawFps === 'number' && Number.isFinite(rawFps) && rawFps > 0 ? rawFps : 24;
+
+      const rawCues = Array.isArray(parsed?.audioCues) ? (parsed.audioCues as Array<Record<string, unknown>>) : [];
+      const soundCues: Array<{ start: number; end: number }> = [];
+      for (const cue of rawCues) {
+        if (!cue || typeof cue !== 'object') continue;
+        if (cue.role !== 'sfx' && cue.role !== 'music') continue;
+        if (cue.mute === true) continue;
+        const at = Number(cue.at);
+        const length = Number(cue.length);
+        if (!Number.isFinite(at) || !Number.isFinite(length) || length <= 0) continue;
+        soundCues.push({ start: at, end: at + length });
+      }
+
+      let frameCursor = 0;
+      for (const clip of clips) {
+        if (!clip || typeof clip !== 'object') continue;
+        const start = typeof clip.start === 'number' && Number.isFinite(clip.start) ? clip.start : 0;
+        const end = typeof clip.end === 'number' && Number.isFinite(clip.end) ? clip.end : start;
+        const frames = Math.max(1, Math.round(Math.max(0, end - start) * fps));
+        const spanStart = frameCursor / fps;
+        const spanEnd = (frameCursor + frames) / fps;
+        frameCursor += frames;
+
+        const normalPath = typeof clip.path === 'string' && clip.path ? clip.path.replace(/\\/g, '/').replace(/^\/+/, '') : '';
+        const shotId = typeof clip.shotId === 'string' && clip.shotId ? clip.shotId : null;
+        const sceneId = typeof clip.sceneId === 'string' && clip.sceneId ? clip.sceneId : null;
+
+        if (normalPath) {
+          cut.add(normalPath);
+          if (shotId && !/(^|\/)(flat|depth|mask|matte|guide)-[^/]*$/.test(normalPath)) {
+            if (!guides.all(shotId).some((g) => inCut(new Set([normalPath]), String(g.guide_path)))) {
+              cut.add(`shot:${shotId}`);
+            }
+          }
+        }
+
+        if (soundCues.length && soundCues.some((cue) => cue.start < spanEnd && cue.end > spanStart)) {
+          if (normalPath) soundPaths.add(normalPath);
+          if (shotId) soundShots.add(shotId);
+          if (sceneId) soundScenes.add(sceneId);
+        }
+      }
     }
   }
+
+  return { cut, soundPaths, soundShots, soundScenes };
 }
 
 /** A render's file (an absolute path on disk) is a clip when the cut names it by its gallery path. */
@@ -691,7 +743,7 @@ function inCut(cut: Set<string>, outputPath: string): boolean {
   return false;
 }
 
-function statusOf(db: DatabaseSync, lines: ScriptLine[], shots: SceneShot[], cut: Set<string>): SceneStatus {
+function statusOf(db: DatabaseSync, sceneId: string, lines: ScriptLine[], shots: SceneShot[], cutInfo: SavedCutInfo): SceneStatus {
   const dialogue = lines.filter((l) => l.kind === 'dialogue');
   const voiced = dialogue.filter((l) => l.audioTrackId && !l.voiceStale).length;
   const stale = dialogue.filter((l) => l.voiceStale).length;
@@ -713,22 +765,32 @@ function statusOf(db: DatabaseSync, lines: ScriptLine[], shots: SceneShot[], cut
   const blocked = db.prepare('SELECT 1 FROM keyframes WHERE shot_id = ? GROUP BY actor_id HAVING COUNT(*) >= 2 LIMIT 1');
   const sounded = db.prepare("SELECT 1 FROM audio_tracks WHERE shot_id = ? AND kind IN ('sfx', 'music') LIMIT 1");
   const rendered = db.prepare('SELECT 1 FROM video_renders WHERE shot_id = ? AND output_path IS NOT NULL LIMIT 1');
+  const renderPaths = db.prepare('SELECT output_path FROM video_renders WHERE shot_id = ? AND output_path IS NOT NULL');
   const takes = db.prepare("SELECT output_path FROM video_renders WHERE shot_id = ? AND status='completed' AND output_path IS NOT NULL");
+  const sceneHasCutSound = cutInfo.soundScenes.has(sceneId);
 
   return {
     script,
     voice,
     blocking: perShot('blocked', (id) => Boolean(blocked.get(id))),
-    sound: perShot('with sound', (id) => Boolean(sounded.get(id))),
+    sound: perShot('with sound', (id) => {
+      if (Boolean(sounded.get(id))) return true;
+      if (sceneHasCutSound || cutInfo.soundShots.has(id)) return true;
+      if (cutInfo.soundPaths.size > 0) {
+        const made = renderPaths.all(id);
+        if (made.some((row) => inCut(cutInfo.soundPaths, String(row.output_path)))) return true;
+      }
+      return false;
+    }),
     video: perShot('rendered', (id) => Boolean(rendered.get(id))),
     cut: perShot('in the cut', (id) => {
       const made = takes.all(id);
-      return made.length > 0 && (cut.has(`shot:${id}`) || made.some(row => inCut(cut, String(row.output_path))));
+      return made.length > 0 && (cutInfo.cut.has(`shot:${id}`) || made.some((row) => inCut(cutInfo.cut, String(row.output_path))));
     }),
   };
 }
 
-function summarize(db: DatabaseSync, scene: SceneRow, cut: Set<string>): SceneDetail {
+function summarize(db: DatabaseSync, scene: SceneRow, cutInfo: SavedCutInfo): SceneDetail {
   const lines = readSceneLines(db, scene.id);
   const shots = sceneShots(db, scene.id);
   const speakers: string[] = [];
@@ -739,7 +801,7 @@ function summarize(db: DatabaseSync, scene: SceneRow, cut: Set<string>): SceneDe
     lineCount: lines.length,
     dialogueCount: lines.filter((l) => l.kind === 'dialogue').length,
     speakerIds: speakers,
-    status: statusOf(db, lines, shots, cut),
+    status: statusOf(db, scene.id, lines, shots, cutInfo),
     lines,
   };
 }
@@ -751,10 +813,10 @@ const withoutLines = ({ lines: _lines, ...summary }: SceneDetail): SceneSummary 
 /** Every episode of the current series with its scenes in order, scenes in no episode, and shots in no scene. */
 export function getBoard(db: DatabaseSync): EpisodeBoard {
   const seriesId = currentSeriesId(db);
-  const cut = savedCutPaths(db);
+  const cutInfo = savedCutInfo(db);
   const episodes = db.prepare('SELECT id, title FROM story_episodes WHERE series_id = ? ORDER BY position').all(seriesId) as Array<{ id: string; title: string }>;
   const byId = new Map((db.prepare('SELECT * FROM scenes WHERE series_id = ?').all(seriesId) as Row[]).map((r) => [String(r.id), toSceneRow(r)]));
-  const summaries = (ids: string[]) => ids.map((id) => withoutLines(summarize(db, byId.get(id)!, cut)));
+  const summaries = (ids: string[]) => ids.map((id) => withoutLines(summarize(db, byId.get(id)!, cutInfo)));
   const board: BoardEpisode[] = episodes.map((e, position) => ({
     id: e.id,
     title: e.title,
@@ -770,7 +832,7 @@ export function getBoard(db: DatabaseSync): EpisodeBoard {
 }
 
 export function getScene(db: DatabaseSync, sceneId: string): SceneDetail {
-  return summarize(db, sceneRow(db, sceneId), savedCutPaths(db));
+  return summarize(db, sceneRow(db, sceneId), savedCutInfo(db));
 }
 
 /** A new scene, with one blank shot ready for blocking. Placed last in its episode unless `position`. */

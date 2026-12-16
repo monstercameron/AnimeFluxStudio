@@ -1,7 +1,14 @@
 import {useRef,useState} from 'react';
-import {Play,Plus} from 'lucide-react';
+import {Eye,EyeOff,Play,Plus} from 'lucide-react';
 import {anchors,clipName,layerContent,timecode,type CutLayer,type LayerContent} from '../core/sequence';
 import {captionDocument,importCaptions,type CaptionImportMode} from '../core/captions';
+
+function setLayerHidden(layer:CutLayer,hidden:boolean):CutLayer {
+  if(hidden)return {...layer,hidden:true};
+  const copy={...layer};
+  delete copy.hidden;
+  return copy;
+}
 
 type Props={layers:CutLayer[];images:string[];fps:number;total:number;frame:number;
   change:(layers:CutLayer[])=>void;review:(start:number,end:number)=>void};
@@ -43,21 +50,33 @@ export function CutLayers({layers,images,fps,total,frame,change,review}:Props) {
   const [editing,setEditing]=useState<string|null>(null);
   const [query,setQuery]=useState(''),[page,setPage]=useState(0);
   const search=query.trim().toLowerCase();
-  const filtered=search?layers.filter(l=>(l.kind+' '+(l.kind==='image'?clipName(l.path):l.text)).toLowerCase().includes(search)):layers;
+  const filtered=search?layers.filter(l=>(l.kind+' '+(l.kind==='image' || l.kind==='video'?clipName(l.path):l.text)).toLowerCase().includes(search)):layers;
   const size=12,first=Math.min(page,Math.max(0,Math.ceil(filtered.length/size)-1))*size;
   const selected=layers.find(l=>l.id===editing);
+  const anyHidden=layers.some(l=>l.hidden);
+  const anyVisible=layers.some(l=>!l.hidden);
   return <section className="cut-tools cut-layers"><header><h2>Titles, subtitles &amp; overlays</h2>
-    <button className="btn" disabled={!total} onClick={()=>setEditing('new')}><Plus size={14}/> Add layer</button></header>
+    <div className="cut-actions">
+      {layers.length>0 && anyVisible && <button className="btn" type="button" onClick={()=>change(layers.map(l=>setLayerHidden(l,true)))}><EyeOff size={13}/> Hide all</button>}
+      {layers.length>0 && anyHidden && <button className="btn" type="button" onClick={()=>change(layers.map(l=>setLayerHidden(l,false)))}><Eye size={13}/> Show all</button>}
+      <button className="btn" disabled={!total} onClick={()=>setEditing('new')}><Plus size={14}/> Add layer</button>
+    </div></header>
     <CaptionFiles layers={layers} fps={fps} total={total} change={change}/>
     {(layers.length>size || query) && <label>Find layer<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/></label>}
-    {filtered.slice(first,first+size).map(l=><div className="cut-layer-row" key={l.id}>
-      <small>{l.kind==='image'?'Image overlay':l.kind==='title'?'Title':'Subtitle'}</small>
-      <strong>{l.kind==='image'?clipName(l.path):l.text}</strong>
-      <span>{timecode(l.start,fps)} – {timecode(l.end,fps)}</span>
-      <button className="btn" disabled={Math.round(l.start*fps)>=total} onClick={()=>review(l.start,l.end)}><Play size={13}/> Review</button>
-      <button className="btn" onClick={()=>setEditing(l.id)}>Edit</button>
-      {editing===l.id && <button className="btn danger" onClick={()=>{change(layers.filter(row=>row.id!==l.id));setEditing(null);}}>Remove layer</button>}
-    </div>)}
+    {filtered.slice(first,first+size).map(l=>{
+      const label=l.kind==='image' || l.kind==='video'?clipName(l.path):l.text;
+      return <div className="cut-layer-row" key={l.id} style={l.hidden?{opacity:0.5}:undefined}>
+        <button className="btn" type="button" aria-pressed={!!l.hidden} aria-label={(l.hidden?'Show ':'Hide ')+label} title={l.hidden?'Show layer':'Hide layer'}
+          onClick={()=>change(layers.map(row=>row.id===l.id?setLayerHidden(row,!l.hidden):row))}>{l.hidden?<EyeOff size={13}/>:<Eye size={13}/>}</button>
+        <small>{l.kind==='image'?'Image overlay':l.kind==='video'?'Video overlay':l.kind==='title'?'Title':'Subtitle'}</small>
+        <strong>{label}</strong>
+        {l.hidden && <small>Hidden</small>}
+        <span>{timecode(l.start,fps)} – {timecode(l.end,fps)}</span>
+        <button className="btn" disabled={Math.round(l.start*fps)>=total} onClick={()=>review(l.start,l.end)}><Play size={13}/> Review</button>
+        <button className="btn" onClick={()=>setEditing(l.id)}>Edit</button>
+        {editing===l.id && <button className="btn danger" onClick={()=>{change(layers.filter(row=>row.id!==l.id));setEditing(null);}}>Remove layer</button>}
+      </div>;
+    })}
     {!filtered.length && query && <p>No matching layers.</p>}
     {filtered.length>size && <div className="cut-actions"><button className="btn" disabled={!first} onClick={()=>setPage(first/size-1)}>Previous layers</button>
       <span>{first+1}–{Math.min(first+size,filtered.length)} of {filtered.length}</span>
@@ -76,16 +95,17 @@ function LayerForm({layer,images,frame,fps,total,save,cancel}:{layer?:CutLayer;i
   const startFrame=Math.min(Math.max(0,total-1),frame);
   const [start,setStart]=useState(String(layer?.start ?? startFrame/fps));
   const [end,setEnd]=useState(String(layer?.end ?? Math.min(total,startFrame+2*fps)/fps));
-  const [text,setText]=useState(layer && layer.kind!=='image'?layer.text:'');
-  const [image,setImage]=useState(layer?.kind==='image'?layer.path:images[0] ?? '');
+  const [text,setText]=useState(layer && (layer.kind==='title' || layer.kind==='subtitle')?layer.text:'');
+  const [image,setImage]=useState(layer && (layer.kind==='image' || layer.kind==='video')?layer.path:images[0] ?? '');
   const [anchor,setAnchor]=useState<LayerContent['anchor']>(layer?.anchor);
   const [linked,setLinked]=useState(!!(layer?.kind==='subtitle' && layer.cueId));
   const [error,setError]=useState('');
   function submit(e:React.FormEvent) {
     e.preventDefault();
-    const base={start:Number(start),end:Number(end),anchor};
-    const value=kind==='image'?{...(layer?.kind==='image'?{scale:layer.scale,opacity:layer.opacity}:{}),...base,kind,path:image}:
-      {...(layer && layer.kind!=='image'?{size:layer.size,color:layer.color}:{}),...base,kind,text,
+    const base={start:Number(start),end:Number(end),anchor,fadeIn:layer?.fadeIn,fadeOut:layer?.fadeOut,...(layer?.hidden?{hidden:true}:{})};
+    const value=kind==='image'?{...(layer?.kind==='image'?{scale:layer.scale,opacity:layer.opacity,blend:layer.blend}:{}),...base,kind,path:image}:
+      kind==='video'?{...(layer?.kind==='video'?{scale:layer.scale,opacity:layer.opacity,blend:layer.blend,sourceStart:layer.sourceStart,loop:layer.loop}:{}),...base,kind,path:image}:
+      {...(layer && (layer.kind==='title' || layer.kind==='subtitle')?{size:layer.size,color:layer.color}:{}),...base,kind,text,
         ...(linked && kind==='subtitle' && layer?.kind==='subtitle'?{cueId:layer.cueId}:{})};
     const result=layerContent.safeParse(value);
     if(!result.success){setError(result.error.issues[0].message);return;}
@@ -94,10 +114,11 @@ function LayerForm({layer,images,frame,fps,total,save,cancel}:{layer?:CutLayer;i
   return <form className="cut-layer-form" onSubmit={submit}>
     {layer?.kind==='subtitle' && layer.cueId && <label><input type="checkbox" checked={linked} onChange={e=>setLinked(e.target.checked)}/> Follow voice cue timing and words</label>}
     <label>Layer type<select disabled={linked} value={kind} onChange={e=>{setKind(e.target.value as typeof kind);setAnchor(undefined);}}>
-      <option value="title">Title</option><option value="subtitle">Subtitle</option><option value="image">Image overlay</option></select></label>
+      <option value="title">Title</option><option value="subtitle">Subtitle</option><option value="image">Image overlay</option><option value="video">Video overlay</option></select></label>
     {kind==='image'?<label>Gallery image<select required value={image} onChange={e=>setImage(e.target.value)}>
       {!images.length && <option value="">No images in Gallery</option>}
       {(image && !images.includes(image)?[image,...images]:images).map(p=><option key={p} value={p}>{p}</option>)}</select></label>:
+      kind==='video'?<label>Video path<input required value={image} onChange={e=>setImage(e.target.value)} placeholder="assets/edit-media/..."/></label>:
       <label>On-screen text<textarea disabled={linked} required rows={2} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/></label>}
     <label>Start (seconds)<input disabled={linked} required type="number" step="any" min="0" value={start} onChange={e=>setStart(e.target.value)}/></label>
     <label>End (seconds)<input disabled={linked} required type="number" step="any" min="0" value={end} onChange={e=>setEnd(e.target.value)}/></label>

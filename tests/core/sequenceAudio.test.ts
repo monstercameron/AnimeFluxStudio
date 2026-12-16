@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  audioCuesSchema, automationDb, busAudible, crossfadeCues, crossfadeOverlap, cueEnvelope, cueProblem, cueSchema,
-  cueSourceAt, dialogueRegions, duckGain, mixGains, newCue, samples, sampleRate, trimCue, windowGainPoints,
-  type AudioCue, type GainPoint,
+  audioCuesSchema, audioFxSchema, automationDb, automationPan, busAudible, busSchema, crossfadeCues, crossfadeOverlap,
+  cueEnvelope, cueProblem, cueSchema, cueSourceAt, dialogueRegions, duckGain, hasAudioFx, mixGains, newCue, panPoint,
+  reverbPresets, samples, sampleRate, trimCue, windowGainPoints, windowPanPoints,
+  type AudioCue, type AudioFx, type GainPoint, type PanPoint,
 } from '../../src/core/sequenceAudio.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -183,4 +184,99 @@ test('windowGainPoints keeps points inside the window and adds end values from t
   assert.ok(Math.abs(kept[0].gainDb - automationDb(points, 1)) < 1e-12);
   assert.equal(kept.at(-1)!.at, 1);
   assert.ok(Math.abs(kept.at(-1)!.gainDb - automationDb(points, 2)) < 1e-12);
+});
+
+test('audioFxSchema validates all DSP blocks, enforces limits and strictness, and attaches to buses and cues', () => {
+  assert.deepEqual([...reverbPresets], ['room', 'hall', 'courtyard', 'dojo', 'dream', 'flashback']);
+  const fullFx: AudioFx = {
+    eq: { highpassHz: 80, lowpassHz: 14000, lowDb: -3, midHz: 1800, midDb: 2.5, midQ: 1.4, highDb: 1.5 },
+    compressor: { thresholdDb: -18, ratio: 4, attackMs: 8, releaseMs: 120, makeupDb: 3 },
+    deesser: 0.45,
+    gate: { thresholdDb: -42, releaseMs: 90 },
+    reverb: { preset: 'dojo', wet: 0.35, decay: 1.2 },
+  };
+  assert.ok(audioFxSchema.safeParse(fullFx).success);
+  assert.ok(busSchema.safeParse({ gainDb: -2, fx: fullFx }).success);
+  assert.ok(cueSchema.safeParse(cue(1, { fx: fullFx })).success);
+
+  // Boundary & strict rejections
+  assert.equal(audioFxSchema.safeParse({ eq: { highpassHz: 10 } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ eq: { lowpassHz: 25000 } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ eq: { lowDb: 25 } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ eq: { midQ: 0.1 } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ compressor: { thresholdDb: 1 } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ compressor: { ratio: 25 } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ compressor: { makeupDb: -15 } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ deesser: 1.2 }).success, false);
+  assert.equal(audioFxSchema.safeParse({ gate: { thresholdDb: -95 } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ reverb: { preset: 'cathedral' } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ reverb: { decay: 7 } }).success, false);
+  assert.equal(audioFxSchema.safeParse({ unknownBlock: true }).success, false);
+});
+
+test('hasAudioFx detects active DSP blocks and ignores neutral or empty configurations', () => {
+  assert.equal(hasAudioFx(undefined), false);
+  assert.equal(hasAudioFx({}), false);
+  assert.equal(hasAudioFx({ eq: { lowDb: 0, midHz: 1500, midDb: 0, midQ: 1, highDb: 0 } }), false);
+  assert.equal(hasAudioFx({ deesser: 0 }), false);
+  assert.equal(hasAudioFx({ compressor: { ratio: 1, makeupDb: 0 } }), false);
+  assert.equal(hasAudioFx({ reverb: { preset: 'hall', wet: 0 } }), false);
+
+  assert.equal(hasAudioFx({ gate: { thresholdDb: -40 } }), true);
+  assert.equal(hasAudioFx({ eq: { highpassHz: 100 } }), true);
+  assert.equal(hasAudioFx({ eq: { midDb: -3 } }), true);
+  assert.equal(hasAudioFx({ deesser: 0.25 }), true);
+  assert.equal(hasAudioFx({ compressor: { thresholdDb: -20 } }), true);
+  assert.equal(hasAudioFx({ compressor: { ratio: 1, makeupDb: 3 } }), true);
+  assert.equal(hasAudioFx({ reverb: { preset: 'dream' } }), true);
+  assert.equal(hasAudioFx({ reverb: { preset: 'room', wet: 0.1 } }), true);
+});
+
+test('panPoints schema enforces [-1, 1] range, strictness and 256-point cap', () => {
+  assert.ok(panPoint.safeParse({ at: 0, pan: -1 }).success);
+  assert.ok(panPoint.safeParse({ at: 1.5, pan: 1 }).success);
+  assert.equal(panPoint.safeParse({ at: 0, pan: -1.1 }).success, false);
+  assert.equal(panPoint.safeParse({ at: 0, pan: 1.1 }).success, false);
+  assert.equal(panPoint.safeParse({ at: -0.1, pan: 0 }).success, false);
+
+  const pts = (count: number): PanPoint[] => Array.from({ length: count }, (_, i) => ({ at: i * 0.001, pan: 0 }));
+  assert.ok(cueSchema.safeParse(cue(1, { panPoints: pts(256) })).success);
+  assert.equal(cueSchema.safeParse(cue(2, { panPoints: pts(257) })).success, false);
+});
+
+test('pan points must increase in time and stay inside the cue', () => {
+  assert.ok(cueProblem(cue(1, { panPoints: [{ at: 1, pan: -1 }, { at: 0.5, pan: 1 }] })), 'out of order');
+  assert.ok(cueProblem(cue(2, { panPoints: [{ at: 0.5, pan: -1 }, { at: 0.5, pan: 1 }] })), 'same time');
+  assert.ok(cueProblem(cue(3, { panPoints: [{ at: 2.5, pan: 0 }] })), 'after cue end');
+  assert.equal(cueProblem(cue(4, { panPoints: [{ at: 0, pan: -1 }, { at: 2, pan: 1 }] })), undefined);
+});
+
+test('automationPan interpolates linearly between keyframes and holds ends', () => {
+  const points: PanPoint[] = [{ at: 1, pan: -1 }, { at: 3, pan: 1 }];
+  assert.equal(automationPan(points, 0), -1);
+  assert.equal(automationPan(points, 1), -1);
+  assert.equal(automationPan(points, 2), 0);
+  assert.equal(automationPan(points, 2.5), 0.5);
+  assert.equal(automationPan(points, 9), 1);
+  assert.equal(automationPan(undefined, 1), 0);
+});
+
+test('windowPanPoints and trimCue re-window pan keyframes and preserve cue DSP fx', () => {
+  const fx: AudioFx = { eq: { highpassHz: 120 }, reverb: { preset: 'hall', wet: 0.4 } };
+  const points: PanPoint[] = [{ at: 0, pan: -1 }, { at: 4, pan: 1 }];
+  const kept = windowPanPoints(points, 1, 3);
+  assert.ok(kept);
+  assert.equal(kept[0].at, 0);
+  assert.ok(Math.abs(kept[0].pan - (-0.5)) < 1e-12);
+  assert.equal(kept.at(-1)!.at, 2);
+  assert.ok(Math.abs(kept.at(-1)!.pan - 0.5) < 1e-12);
+
+  const original = cue(1, { at: 2, length: 4, sourceOut: 4, fx, panPoints: points });
+  const trimmed = trimCue(original, 1, 3);
+  assert.deepEqual(trimmed.fx, fx);
+  assert.ok(trimmed.panPoints);
+  assert.equal(trimmed.panPoints[0].at, 0);
+  assert.ok(Math.abs(trimmed.panPoints[0].pan - (-0.5)) < 1e-12);
+  assert.equal(trimmed.panPoints.at(-1)!.at, 2);
+  assert.ok(Math.abs(trimmed.panPoints.at(-1)!.pan - 0.5) < 1e-12);
 });

@@ -6,12 +6,16 @@ export type BoneName =
   | 'head'
   | 'leftUpperArm'
   | 'leftLowerArm'
+  | 'leftHand'
   | 'rightUpperArm'
   | 'rightLowerArm'
+  | 'rightHand'
   | 'leftUpperLeg'
   | 'leftLowerLeg'
+  | 'leftFoot'
   | 'rightUpperLeg'
-  | 'rightLowerLeg';
+  | 'rightLowerLeg'
+  | 'rightFoot';
 
 export const BONE_LIST: { name: BoneName; label: string; group: string }[] = [
   { name: 'hips', label: 'Hips (Root)', group: 'Core' },
@@ -21,12 +25,16 @@ export const BONE_LIST: { name: BoneName; label: string; group: string }[] = [
   { name: 'head', label: 'Head', group: 'Head' },
   { name: 'leftUpperArm', label: 'L Upper Arm', group: 'Arms' },
   { name: 'leftLowerArm', label: 'L Forearm', group: 'Arms' },
+  { name: 'leftHand', label: 'L Wrist / Hand', group: 'Arms' },
   { name: 'rightUpperArm', label: 'R Upper Arm', group: 'Arms' },
   { name: 'rightLowerArm', label: 'R Forearm', group: 'Arms' },
+  { name: 'rightHand', label: 'R Wrist / Hand', group: 'Arms' },
   { name: 'leftUpperLeg', label: 'L Thigh', group: 'Legs' },
   { name: 'leftLowerLeg', label: 'L Shin', group: 'Legs' },
+  { name: 'leftFoot', label: 'L Ankle / Foot', group: 'Legs' },
   { name: 'rightUpperLeg', label: 'R Thigh', group: 'Legs' },
   { name: 'rightLowerLeg', label: 'R Shin', group: 'Legs' },
+  { name: 'rightFoot', label: 'R Ankle / Foot', group: 'Legs' },
 ];
 
 export type Vec3 = [number, number, number]; // degrees for bone rotations, meters for rootPos
@@ -41,11 +49,13 @@ export type HairProxyStyle = 'spiky' | 'long' | 'ponytail' | 'none';
 export type PropId =
   | 'none'
   | 'katana'
+  | 'bokken'
   | 'wakizashi'
   | 'odachi'
   | 'saya'
   | 'naginata'
   | 'yari'
+  | 'bo_staff'
   | 'kanabo'
   | 'yumi'
   | 'shuriken'
@@ -117,7 +127,7 @@ export type EasingType = 'linear' | 'snapOut' | 'overshoot' | 'easeInOut' | 'eas
 export type PlaybackMode = 'smooth' | 'stepped';
 /** off: no checks. detect: report/mark contacts. resolve: also push bodies apart, out of props and above ground. */
 export type CollisionMode = 'off' | 'detect' | 'resolve';
-export type AnimeCadence = 1 | 2 | 3;
+export type AnimeCadence = 1 | 2 | 3 | 4;
 export type RenderPassMode = 'guide' | 'flat' | 'mask' | 'depth' | 'edges';
 export type AspectRatio = '16:9' | '9:16' | '21:9' | '1:1';
 export type SeedanceTier = 'seedance-2.0' | 'seedance-2.0-fast' | 'seedance-2.5-us' | 'seedance-2.5-flash';
@@ -127,6 +137,8 @@ export interface Keyframe {
   time: number; // seconds
   label: string;
   easing: EasingType;
+  /** Optional per-beat cadence override (1s/2s/3s/4s) in stepped mode; defaults to shot.cadence. */
+  cadence?: AnimeCadence;
   pose: PoseData;
 }
 
@@ -183,6 +195,26 @@ export interface CameraCut {
   presetId: CameraPresetId;
   targetActorId: string | 'midpoint';
   actLabel: string;
+  /** Optional end preset to smoothly interpolate into from startTime to endTime. */
+  endPresetId?: CameraPresetId;
+  /** Optional world-space start camera position [x, y, z]. */
+  customPos?: Vec3;
+  /** Optional world-space start camera look-at target [x, y, z]. */
+  customTarget?: Vec3;
+  /** Optional world-space end camera position [x, y, z] for dolly/crane/orbit motion. */
+  endPos?: Vec3;
+  /** Optional world-space end camera look-at target [x, y, z] for pan/tilt/tracking motion. */
+  endTarget?: Vec3;
+  /** Optional start focal length in 35mm equivalent mm. */
+  fovMm?: number;
+  /** Optional end focal length in 35mm equivalent mm for animated zoom / vertigo pull. */
+  endFovMm?: number;
+  /** Optional start Dutch roll in degrees. */
+  dutchDeg?: number;
+  /** Optional end Dutch roll in degrees. */
+  endDutchDeg?: number;
+  /** Easing curve for animated camera interpolation (default 'easeInOut'). */
+  cameraEasing?: EasingType;
 }
 
 export type FxMacroId =
@@ -279,6 +311,15 @@ export interface PhysicsEvent {
   color: string;
 }
 
+export const SHOT_LAYER_NAMES = ['actors', 'props', 'ground', 'sky', 'grid', 'contacts', 'actorWeapons'] as const;
+export type ShotLayerName = (typeof SHOT_LAYER_NAMES)[number];
+
+export interface ShotLayerVisibility {
+  hiddenLayers?: ShotLayerName[];
+  hiddenActorIds?: string[];
+  hiddenPropIds?: string[];
+}
+
 export interface ShotState {
   title: string;
   duration: number; // seconds
@@ -316,4 +357,6 @@ export interface ShotState {
   environment?: EnvironmentSettings;
   stageProps?: StageProp[];
   physicsEvents?: PhysicsEvent[];
+  /** Optional 3D viewport / headless layer visibility state (hidden layers, actors, or stage props). */
+  layerVisibility?: ShotLayerVisibility;
 }

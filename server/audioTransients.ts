@@ -1,3 +1,5 @@
+import {roundDb,roundSec} from './audioPrecision';
+
 export type AudioAttack={seconds:number;frame?:number;peakDbfs:number;riseDb:number};
 
 // Compare 5 ms blocks with the preceding 40 ms. First differences help surface
@@ -16,7 +18,7 @@ export function findAudioAttacks(raw:Buffer,channels:number,sampleRate:number,st
     const background=historySum/Math.max(1,history.length),rise=20*Math.log10((energy+.001)/(background+.001));
     if(history.length>=2 && peak>.006 && energy-background>.006 && rise>=5.5){
       const seconds=startSeconds+(i+1-hop)/sampleRate;
-      const hit={seconds:Number(seconds.toFixed(5)),peakDbfs:Number((20*Math.log10(peak)).toFixed(1)),riseDb:Number(rise.toFixed(1)),
+      const hit={seconds:roundSec(seconds),peakDbfs:roundDb(20*Math.log10(peak)),riseDb:roundDb(rise),
         ...(fps?{frame:Math.round(seconds*fps)}:{})};
       const prev=hits.at(-1);
       if(!prev || seconds-prev.seconds>=.065)hits.push(hit);

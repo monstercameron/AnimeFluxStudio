@@ -92,7 +92,7 @@ async function embedClipMetadata(
   } catch (err) {
     // The comment tag is optional: the clip is still usable without it
     log.warn('clip.meta_tag_failed', { file: path.basename(mp4Path) }, err);
-    if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
+    try { if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true }); } catch { /* Windows transient lock */ }
   }
 }
 export interface ResolvedShotRef {
@@ -379,14 +379,367 @@ export type VideoBackendId =
   | 'seedance-2.0'
   | 'seedance-2.0-fast'
   | 'seedance-2.5-us'
-  | 'seedance-2.5-flash';
+  | 'seedance-2.5-flash'
+  | 'kling-4.5-i2v'
+  | 'kling-4.5-t2v'
+  | 'kling-4.0-r2v'
+  | 'kling-4.0-flash-r2v';
+
+export const KLING_DRAFT_TO_VIDEO_ENDPOINT = 'kling/v4.5-preview/draft-to-video';
 
 const FAL_ENDPOINTS: Record<Exclude<VideoBackendId, 'minimax-h3-local'>, string> = {
   'seedance-2.0': 'bytedance/seedance-2.0/reference-to-video',
   'seedance-2.0-fast': 'bytedance/seedance-2.0/fast/reference-to-video',
   'seedance-2.5-us': 'bytedance/seedance-2.5/us/reference-to-video',
   'seedance-2.5-flash': 'bytedance/seedance-2.5/flash/reference-to-video',
+  'kling-4.5-i2v': 'kling/v4.5-preview/image-to-video',
+  'kling-4.5-t2v': 'kling/v4.5-preview/text-to-video',
+  'kling-4.0-r2v': 'kling/v4/reference-to-video',
+  'kling-4.0-flash-r2v': 'kling/v4/flash/reference-to-video',
 };
+
+function clampInt(value: number, min: number, max: number): number {
+  const n = Number.isFinite(value) ? Math.round(value) : min;
+  return Math.max(min, Math.min(max, n));
+}
+
+/** Clamps a requested clip duration to the integer bounds supported by each video backend. */
+export function clampVideoDuration(backend: VideoBackendId, durationSec: number): number {
+  switch (backend) {
+    case 'seedance-2.0':
+    case 'seedance-2.0-fast':
+      return clampInt(durationSec, 4, 15);
+    case 'seedance-2.5-us':
+    case 'seedance-2.5-flash':
+      return clampInt(durationSec, 4, 30);
+    case 'kling-4.5-i2v':
+    case 'kling-4.5-t2v':
+      return clampInt(durationSec, 3, 45);
+    case 'kling-4.0-r2v':
+    case 'kling-4.0-flash-r2v':
+      return clampInt(durationSec, 3, 30);
+    case 'minimax-h3-local':
+      return clampInt(durationSec, 1, 60);
+  }
+}
+
+/** Normalizes a requested resolution to the resolution the chosen backend actually renders. */
+export function normalizeVideoResolution(
+  backend: VideoBackendId,
+  requested?: '480p' | '720p' | '1080p'
+): '480p' | '720p' | '1080p' {
+  const res = requested ?? '480p';
+  switch (backend) {
+    case 'seedance-2.0':
+    case 'seedance-2.0-fast':
+      return res === '1080p' ? '720p' : res;
+    case 'kling-4.5-i2v':
+    case 'kling-4.5-t2v':
+      return res === '480p' ? '480p' : '1080p';
+    case 'kling-4.0-r2v':
+      return res === '1080p' ? '1080p' : '720p';
+    case 'kling-4.0-flash-r2v':
+      return '720p';
+    default:
+      return res;
+  }
+}
+
+/** Builds the exact fal.ai queue request body for a given cloud video backend. */
+export function buildFalVideoRequestBody(opts: {
+  backend: Exclude<VideoBackendId, 'minimax-h3-local'>;
+  prompt: string;
+  aspectRatio: string;
+  durationSec: number;
+  resolution?: '480p' | '720p' | '1080p';
+  generateAudio?: boolean;
+  uploadedVideos?: string[];
+  uploadedImages?: string[];
+  startImageUrl?: string;
+  endImageUrl?: string;
+}): Record<string, unknown> {
+  const duration = clampVideoDuration(opts.backend, opts.durationSec);
+  const resolution = normalizeVideoResolution(opts.backend, opts.resolution);
+  const uploadedVideos = opts.uploadedVideos ?? [];
+  const uploadedImages = opts.uploadedImages ?? [];
+
+  switch (opts.backend) {
+    case 'kling-4.5-i2v':
+      return {
+        prompt: opts.prompt,
+        start_image_url: opts.startImageUrl,
+        ...(opts.endImageUrl ? { end_image_url: opts.endImageUrl } : {}),
+        duration,
+        resolution,
+      };
+    case 'kling-4.5-t2v':
+      return {
+        prompt: opts.prompt,
+        aspect_ratio: opts.aspectRatio,
+        duration,
+        resolution,
+      };
+    case 'kling-4.0-r2v':
+      return {
+        prompt: opts.prompt,
+        video_urls: uploadedVideos,
+        ...(uploadedImages.length > 0 ? { image_urls: uploadedImages.slice(0, 10) } : {}),
+        aspect_ratio: opts.aspectRatio,
+        duration,
+        resolution,
+        keep_audio: !(opts.generateAudio ?? true),
+      };
+    case 'kling-4.0-flash-r2v':
+      return {
+        prompt: opts.prompt,
+        video_urls: uploadedVideos,
+        ...(uploadedImages.length > 0 ? { image_urls: uploadedImages.slice(0, 10) } : {}),
+        aspect_ratio: opts.aspectRatio,
+        duration,
+        resolution: '720p',
+        keep_audio: !(opts.generateAudio ?? true),
+      };
+    case 'seedance-2.0':
+    case 'seedance-2.0-fast':
+    case 'seedance-2.5-us':
+    case 'seedance-2.5-flash':
+      return {
+        prompt: opts.prompt,
+        video_urls: uploadedVideos,
+        ...(uploadedImages.length > 0 ? { image_urls: uploadedImages } : {}),
+        aspect_ratio: opts.aspectRatio,
+        resolution,
+        duration: String(duration),
+        generate_audio: opts.generateAudio ?? true,
+      };
+  }
+}
+
+/** Extracts the first (and optionally last) frame from a guide MP4 as PNGs in `shotDir` for Kling 4.5 I2V. */
+async function extractGuideKeyframes(
+  guidePath: string,
+  shotDir: string,
+  renderId: string,
+  needEndFrame: boolean
+): Promise<{ startPath: string; endPath?: string }> {
+  const startPath = path.join(shotDir, `${renderId}_start.png`);
+  await runFfmpegSimple([
+    '-y',
+    '-i', guidePath,
+    '-frames:v', '1',
+    startPath,
+  ]);
+  if (!fs.existsSync(startPath) || fs.statSync(startPath).size === 0) {
+    throw new Error(`Could not extract start frame from guide video ${guidePath}.`);
+  }
+
+  let endPath: string | undefined;
+  if (needEndFrame) {
+    const candidate = path.join(shotDir, `${renderId}_end.png`);
+    try {
+      await runFfmpegSimple([
+        '-y',
+        '-sseof', '-0.25',
+        '-i', guidePath,
+        '-update', '1',
+        '-q:v', '2',
+        candidate,
+      ]);
+    } catch {
+      try {
+        await runFfmpegSimple([
+          '-y',
+          '-i', guidePath,
+          '-update', '1',
+          '-q:v', '2',
+          candidate,
+        ]);
+      } catch (err) {
+        log.warn('kling.end_frame_extract_failed', { renderId, guidePath }, err);
+      }
+    }
+    if (fs.existsSync(candidate) && fs.statSync(candidate).size > 0) {
+      endPath = candidate;
+    }
+  }
+  return { startPath, endPath };
+}
+
+interface FalJobManifest {
+  renderId: string;
+  shotId: string;
+  backend: VideoBackendId;
+  endpoint: string;
+  requestId: string;
+  statusUrl: string;
+  responseUrl: string;
+  remoteVideoUrl: string | null;
+  localOutputPath: string;
+  localOutputUrl: string;
+  resolution: string;
+  durationSec: number;
+  status: string;
+  draftId?: string | null;
+  draftExpiresAt?: string | number | null;
+  sourceRenderId?: string | null;
+  sourceDraftId?: string | null;
+  events: Array<{ at: string; event: string; detail?: string }>;
+}
+
+/** Polls a submitted fal.ai queue job asynchronously, downloads & caches the MP4, and updates SQLite + queue. */
+function startFalBackgroundPoller(opts: {
+  db: AnimeFluxDB;
+  falKey: string;
+  backend: VideoBackendId;
+  shotId: string;
+  renderId: string;
+  targetRes: '480p' | '720p' | '1080p';
+  targetDur: number;
+  queued: { request_id: string; status_url: string; response_url: string };
+  manifest: FalJobManifest;
+  jobLogPath: string;
+  expectedOutPath: string;
+  expectedOutUrl: string;
+  initialRec: VideoRenderRecord;
+  queue: VideoQueue;
+}): void {
+  const {
+    db,
+    falKey,
+    backend,
+    shotId,
+    renderId,
+    targetRes,
+    targetDur,
+    queued,
+    manifest,
+    jobLogPath,
+    expectedOutPath,
+    expectedOutUrl,
+    initialRec,
+    queue,
+  } = opts;
+  const writeManifest = () => {
+    try {
+      fs.writeFileSync(jobLogPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+    } catch {
+      // ignore disk log errors
+    }
+  };
+
+  queue.handedOver = true;
+  void (async () => {
+    try {
+      // The fal key goes in these requests' headers, so they must stay on fal.run
+      if (!isHttpsHostUnder(queued.status_url, ['fal.run']) || !isHttpsHostUnder(queued.response_url, ['fal.run'])) {
+        throw new Error('Refusing to send the fal.ai key to an address outside fal.run.');
+      }
+      let lastStatus = 'UNKNOWN';
+      let lastQueueNote = '';
+      const deadline = Date.now() + 600_000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 4000));
+        const stRes = await fetch(queued.status_url, {
+          headers: { Authorization: `Key ${falKey}` },
+        });
+        if (!stRes.ok) continue;
+        const st = (await stRes.json()) as { status: string; queue_position?: number };
+        if (st.status !== lastStatus) {
+          manifest.events.push({ at: new Date().toISOString(), event: 'status', detail: st.status });
+          writeManifest();
+        }
+        lastStatus = st.status;
+        // fal's queue_position counts from 0 for the next in line
+        const note =
+          st.status === 'IN_QUEUE'
+            ? typeof st.queue_position === 'number'
+              ? `Number ${st.queue_position + 1} in line at fal.ai`
+              : 'Waiting in line at fal.ai'
+            : st.status === 'IN_PROGRESS'
+              ? 'fal.ai is rendering'
+              : '';
+        if (note && note !== lastQueueNote) {
+          lastQueueNote = note;
+          if (st.status === 'IN_QUEUE') updateJob(queue.id, { status: 'queued', detail: note });
+          else updateJob(queue.id, { status: 'running', detail: note });
+        }
+        if (st.status === 'COMPLETED') break;
+        if (st.status === 'FAILED') throw new Error(`fal.ai ${MODEL_NAMES[backend]} job ${queued.request_id} failed.`);
+      }
+      if (lastStatus !== 'COMPLETED') {
+        throw new Error(`fal.ai ${MODEL_NAMES[backend]} job ${queued.request_id} timed out (${lastStatus}).`);
+      }
+
+      updateJob(queue.id, { status: 'running', detail: 'Downloading the finished video' });
+      const finalRes = await fetch(queued.response_url, {
+        headers: { Authorization: `Key ${falKey}` },
+      });
+      if (!finalRes.ok) {
+        // fal puts the reason a request was refused in the result body; it never holds the key
+        const why = await finalRes.text().catch(() => '');
+        throw new Error(`Failed to fetch fal.ai result [${finalRes.status}]${why ? `: ${scrubText(why).slice(0, 400)}` : ''}`);
+      }
+      const resultJson = (await finalRes.json()) as {
+        video?: { url?: string };
+        draft_id?: string;
+        draft_expires_at?: string | number;
+      };
+      const remoteVideoUrl = resultJson.video?.url;
+      if (!remoteVideoUrl) {
+        throw new Error('fal.ai returned no output video URL.');
+      }
+
+      manifest.remoteVideoUrl = remoteVideoUrl;
+      if (resultJson.draft_id) manifest.draftId = resultJson.draft_id;
+      if (resultJson.draft_expires_at !== undefined) manifest.draftExpiresAt = resultJson.draft_expires_at;
+      manifest.events.push({ at: new Date().toISOString(), event: 'downloading', detail: remoteVideoUrl });
+      writeManifest();
+
+      // Resolves the host and checks every redirect: the finished video must come from the public internet
+      const dl = await fetchPublicHttps(remoteVideoUrl);
+      if (!dl.ok) throw new Error(`Could not download the finished video [${dl.status}].`);
+      const buf = Buffer.from(await dl.arrayBuffer());
+      fs.writeFileSync(expectedOutPath, buf);
+      await embedClipMetadata(expectedOutPath, {
+        backend,
+        resolution: targetRes,
+        durationSec: targetDur,
+        costUsd: initialRec.estimatedCostUsd,
+        shotId,
+      });
+      manifest.status = 'completed';
+      manifest.events.push({
+        at: new Date().toISOString(),
+        event: 'cached_locally',
+        detail: `${expectedOutPath} (${buf.length} bytes)`,
+      });
+      writeManifest();
+      log.info('render.saved', { renderId, shotId, outputPath: expectedOutPath, backend, bytes: buf.length });
+
+      db.saveVideoRender({
+        ...initialRec,
+        status: 'completed',
+        outputUrl: expectedOutUrl,
+        outputPath: expectedOutPath,
+        workflowPath: jobLogPath,
+        draftId: resultJson.draft_id ?? queued.request_id,
+      });
+      updateJob(queue.id, { status: 'done', outputPath: expectedOutPath, refId: renderId, detail: '' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      updateJob(queue.id, { status: 'failed', error: reasonOf(err), detail: '' });
+      manifest.status = 'failed';
+      manifest.events.push({ at: new Date().toISOString(), event: 'failed', detail: msg });
+      writeManifest();
+      log.error('render.failed', err, { renderId, shotId, backend, jobLogPath });
+      db.saveVideoRender({
+        ...initialRec,
+        status: 'failed',
+        workflowPath: jobLogPath,
+      });
+    }
+  })();
+}
 
 /**
  * Builds a ComfyUI-compatible MiniMax H3 Ref2VA V2V workflow JSON using the
@@ -544,8 +897,10 @@ async function runAnimeVideoJob(
     shotId: string;
     backend: VideoBackendId;
     prompt: string;
-    guidePath: string;
-    guideUrl: string;
+    guidePath?: string;
+    guideUrl?: string;
+    startImagePath?: string;
+    endImagePath?: string;
     depthPath?: string;
     maskPath?: string;
     aspectRatio: string;
@@ -566,7 +921,8 @@ async function runAnimeVideoJob(
   },
   queue: VideoQueue
 ): Promise<VideoRenderRecord> {
-  if (!fs.existsSync(opts.guidePath)) {
+  const isKling45 = opts.backend === 'kling-4.5-i2v' || opts.backend === 'kling-4.5-t2v';
+  if (!isKling45 && (!opts.guidePath || !fs.existsSync(opts.guidePath))) {
     throw new Error(`Exported screening video not found at ${opts.guidePath}. Export the screening MP4 first.`);
   }
 
@@ -574,6 +930,7 @@ async function runAnimeVideoJob(
   const safeShot = opts.shotId.replace(/[^a-z0-9_-]+/gi, '_');
   const renderId = `render-${opts.backend}-${Date.now()}`;
   updateJob(queue.id, { refId: renderId });
+  const maxRefImages = opts.backend === 'kling-4.0-r2v' || opts.backend === 'kling-4.0-flash-r2v' ? 10 : 9;
   const autoRefs = resolveShotReferenceImages(db, opts.shotId, {
     start: opts.segmentStart ?? 0,
     end: opts.segmentEnd ?? (opts.segmentStart ?? 0) + opts.durationSec,
@@ -594,7 +951,7 @@ async function runAnimeVideoJob(
   if (opts.extraRefImages && opts.extraRefImages.length > 0) {
     const refsDir = path.join(shotDir, 'refs');
     fs.mkdirSync(refsDir, { recursive: true });
-    for (let i = 0; i < opts.extraRefImages.length && refPaths.length < 9; i++) {
+    for (let i = 0; i < opts.extraRefImages.length && refPaths.length < maxRefImages; i++) {
       const item = opts.extraRefImages[i];
       const match = /^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i.exec(item.dataUrl);
       if (!match) continue;
@@ -607,13 +964,15 @@ async function runAnimeVideoJob(
   }
   if (opts.extraRefImagePaths && opts.extraRefImagePaths.length > 0) {
     for (const p of opts.extraRefImagePaths) {
-      if (refPaths.length >= 9) break;
+      if (refPaths.length >= maxRefImages) break;
       if (p && fs.existsSync(p)) refPaths.push(path.resolve(p));
     }
   }
 
   // --- PATH A: Local MiniMax H3 Ref2VA (Direct sd-cli.exe GPU inference, or ComfyUI fallback) ---
   if (opts.backend === 'minimax-h3-local') {
+    const guidePath = opts.guidePath!;
+    const guideUrl = opts.guideUrl ?? '';
     const localStatus = getLocalH3Status();
     if (localStatus.ready) {
       const resolution = opts.resolution ?? '480p';
@@ -626,8 +985,8 @@ async function runAnimeVideoJob(
         backend: opts.backend,
         status: 'running',
         prompt: opts.prompt,
-        guideUrl: opts.guideUrl,
-        guidePath: opts.guidePath,
+        guideUrl,
+        guidePath,
         outputUrl: null,
         outputPath: null,
         workflowPath: logPath,
@@ -647,7 +1006,7 @@ async function runAnimeVideoJob(
         renderId,
         shotDir,
         prompt: opts.prompt,
-        guidePath: opts.guidePath,
+        guidePath,
         refImagePaths: refPaths,
         aspectRatio: opts.aspectRatio,
         resolution,
@@ -716,7 +1075,7 @@ async function runAnimeVideoJob(
     const comfyUrl = (opts.comfyUrl || process.env.H3_COMFY_URL || 'http://127.0.0.1:8188').replace(/\/+$/, '');
     const workflow = buildMiniMaxH3Workflow({
       prompt: opts.prompt,
-      guideVideoName: path.basename(opts.guidePath),
+      guideVideoName: path.basename(guidePath),
       referenceImageNames: refPaths.map((p) => path.basename(p)),
     });
     const wfFileName = `${renderId}_minimax_h3_workflow.json`;
@@ -740,8 +1099,8 @@ async function runAnimeVideoJob(
         backend: opts.backend,
         status: 'exported',
         prompt: opts.prompt,
-        guideUrl: opts.guideUrl,
-        guidePath: opts.guidePath,
+        guideUrl,
+        guidePath,
         outputUrl: null,
         outputPath: null,
         workflowPath: wfPath,
@@ -758,7 +1117,7 @@ async function runAnimeVideoJob(
         reason: 'ComfyUI not reachable',
         comfyUrl,
         workflowPath: wfPath,
-        guidePath: opts.guidePath,
+        guidePath,
       });
       // Render queue: nothing will run, but the workflow is saved and ready, so this counts as done
       finishQueue(queue, {
@@ -768,13 +1127,13 @@ async function runAnimeVideoJob(
         refId: renderId,
       });
       throw new Error(
-        `Local ComfyUI / MiniMax H3 server not reachable at ${comfyUrl}. Saved ready-to-run workflow JSON to ${wfPath} and screening MP4 at ${opts.guidePath}. Start ComfyUI with MiniMax H3 Ref2VA weights (or switch to Seedance 2.5 fal.ai) and retry.`
+        `Local ComfyUI / MiniMax H3 server not reachable at ${comfyUrl}. Saved ready-to-run workflow JSON to ${wfPath} and screening MP4 at ${guidePath}. Start ComfyUI with MiniMax H3 Ref2VA weights (or switch to Seedance 2.5 fal.ai) and retry.`
       );
     }
 
     // Upload guide.mp4 + character reference sheets to ComfyUI & queue prompt
     updateJob(queue.id, { detail: 'Sending the guide to ComfyUI' });
-    const uploadedGuide = await uploadFileToComfy(comfyUrl, opts.guidePath);
+    const uploadedGuide = await uploadFileToComfy(comfyUrl, guidePath);
     const uploadedRefs: string[] = [];
     for (const rp of refPaths) {
       uploadedRefs.push(await uploadFileToComfy(comfyUrl, rp));
@@ -847,8 +1206,8 @@ async function runAnimeVideoJob(
       backend: opts.backend,
       status: 'completed',
       prompt: opts.prompt,
-      guideUrl: opts.guideUrl,
-      guidePath: opts.guidePath,
+      guideUrl,
+      guidePath,
       outputUrl: `/exports/${safeShot}/${outName}`,
       outputPath: outPath,
       workflowPath: wfPath,
@@ -864,7 +1223,7 @@ async function runAnimeVideoJob(
     return rec;
   }
 
-  // --- PATH B: Seedance 2.0 / 2.5 via fal.ai ---
+  // --- PATH B: Seedance 2.0/2.5 & Kling 4.0/4.5 via fal.ai ---
   // The key comes from Settings (environment, typed key or keys file) unless a call names its own
   const falKey = (opts.falKey || currentServiceKey('fal')).trim();
   if (!falKey) {
@@ -876,52 +1235,92 @@ async function runAnimeVideoJob(
 
   const endpoint = FAL_ENDPOINTS[opts.backend];
   const isSeedance20 = opts.backend === 'seedance-2.0' || opts.backend === 'seedance-2.0-fast';
-  const maxDur = isSeedance20 ? 15 : 30;
-  const targetDur = Math.max(4, Math.min(maxDur, Math.round(opts.durationSec)));
-  const requestedRes = opts.resolution ?? '480p';
-  const targetRes: '480p' | '720p' | '1080p' = isSeedance20 && requestedRes === '1080p' ? '720p' : requestedRes;
+  const isKling45I2v = opts.backend === 'kling-4.5-i2v';
+  const isKling45T2v = opts.backend === 'kling-4.5-t2v';
+  const maxDur = isSeedance20 ? 15 : isKling45 ? 45 : 30;
+  const targetDur = clampVideoDuration(opts.backend, opts.durationSec);
+  const targetRes = normalizeVideoResolution(opts.backend, opts.resolution);
 
-  // Trim guide video to <= maxDur seconds so fal.ai Seedance never rejects a 30s guide on a 15s cap
-  let guideToUpload = opts.guidePath;
-  let trimmedTemp: string | null = null;
-  if (isSeedance20) {
-    trimmedTemp = path.join(shotDir, `.fal-guide-${renderId}.mp4`);
-    await runFfmpegSimple([
-      '-y',
-      '-i', opts.guidePath,
-      '-t', String(targetDur),
-      '-c:v', 'libx264',
-      '-preset', 'fast',
-      '-crf', '20',
-      '-pix_fmt', 'yuv420p',
-      '-an',
-      trimmedTemp,
-    ]);
-    guideToUpload = trimmedTemp;
-  }
-
-  let uploadedVideos: string[];
+  let uploadedVideos: string[] = [];
   const uploadedImages: string[] = [];
-  updateJob(queue.id, { detail: 'Sending the guide and pictures to fal.ai' });
-  try {
-    uploadedVideos = [await uploadFileToFalStorage(falKey, guideToUpload)];
-    // fal refuses a request whose videos add up to more than the model's limit; the prompt names only those that fit
-    const fits = passesThatFit(
-      opts.durationSec,
-      maxDur,
-      Boolean(opts.depthPath && fs.existsSync(opts.depthPath)),
-      Boolean(opts.maskPath && fs.existsSync(opts.maskPath))
-    );
-    if (fits.depth) uploadedVideos.push(await uploadFileToFalStorage(falKey, opts.depthPath!));
-    if (fits.mask) uploadedVideos.push(await uploadFileToFalStorage(falKey, opts.maskPath!));
-    for (const rp of refPaths.slice(0, 9)) {
-      uploadedImages.push(await uploadFileToFalStorage(falKey, rp));
+  let startImageUrl: string | undefined;
+  let endImageUrl: string | undefined;
+
+  if (isKling45T2v) {
+    updateJob(queue.id, { detail: 'Submitting text-to-video prompt to fal.ai' });
+  } else if (isKling45I2v) {
+    let startImgPath = opts.startImagePath;
+    let endImgPath = opts.endImagePath;
+    if (!startImgPath && opts.guidePath) {
+      updateJob(queue.id, { detail: 'Extracting start and end frames from guide video' });
+      const extracted = await extractGuideKeyframes(opts.guidePath, shotDir, renderId, !endImgPath);
+      startImgPath = extracted.startPath;
+      if (!endImgPath && extracted.endPath) endImgPath = extracted.endPath;
     }
-  } finally {
-    if (trimmedTemp && fs.existsSync(trimmedTemp)) {
-      fs.rmSync(trimmedTemp, { force: true });
+    if (!startImgPath) {
+      throw new Error('Kling 4.5 Image-to-Video requires either startImagePath or guidePath.');
+    }
+    updateJob(queue.id, { detail: 'Sending keyframes to fal.ai' });
+    startImageUrl = await uploadFileToFalStorage(falKey, startImgPath);
+    if (endImgPath) {
+      endImageUrl = await uploadFileToFalStorage(falKey, endImgPath);
+    }
+  } else {
+    // Seedance 2.0/2.5 and Kling 4.0 R2V / Flash R2V: upload guide video + optional passes + reference images
+    const guidePath = opts.guidePath!;
+    // Trim guide video to <= maxDur seconds so fal.ai Seedance 2.0 never rejects a 30s guide on a 15s cap
+    let guideToUpload = guidePath;
+    let trimmedTemp: string | null = null;
+    if (isSeedance20) {
+      trimmedTemp = path.join(shotDir, `.fal-guide-${renderId}.mp4`);
+      await runFfmpegSimple([
+        '-y',
+        '-i', guidePath,
+        '-t', String(targetDur),
+        '-c:v', 'libx264',
+        '-preset', 'fast',
+        '-crf', '20',
+        '-pix_fmt', 'yuv420p',
+        '-an',
+        trimmedTemp,
+      ]);
+      guideToUpload = trimmedTemp;
+    }
+
+    updateJob(queue.id, { detail: 'Sending the guide and pictures to fal.ai' });
+    try {
+      uploadedVideos = [await uploadFileToFalStorage(falKey, guideToUpload)];
+      // fal refuses a request whose videos add up to more than the model's limit; the prompt names only those that fit
+      const fits = passesThatFit(
+        opts.durationSec,
+        maxDur,
+        Boolean(opts.depthPath && fs.existsSync(opts.depthPath)),
+        Boolean(opts.maskPath && fs.existsSync(opts.maskPath))
+      );
+      if (fits.depth) uploadedVideos.push(await uploadFileToFalStorage(falKey, opts.depthPath!));
+      if (fits.mask) uploadedVideos.push(await uploadFileToFalStorage(falKey, opts.maskPath!));
+      for (const rp of refPaths.slice(0, maxRefImages)) {
+        uploadedImages.push(await uploadFileToFalStorage(falKey, rp));
+      }
+    } finally {
+      if (trimmedTemp && fs.existsSync(trimmedTemp)) {
+        fs.rmSync(trimmedTemp, { force: true });
+      }
     }
   }
+
+  const requestBody = buildFalVideoRequestBody({
+    backend: opts.backend,
+    prompt: opts.prompt,
+    aspectRatio: opts.aspectRatio,
+    durationSec: targetDur,
+    resolution: targetRes,
+    generateAudio: opts.generateAudio,
+    uploadedVideos,
+    uploadedImages,
+    startImageUrl,
+    endImageUrl,
+  });
 
   const submitRes = await fetch(`https://queue.fal.run/${endpoint}`, {
     method: 'POST',
@@ -929,20 +1328,12 @@ async function runAnimeVideoJob(
       Authorization: `Key ${falKey}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      prompt: opts.prompt,
-      video_urls: uploadedVideos,
-      ...(uploadedImages.length > 0 ? { image_urls: uploadedImages } : {}),
-      aspect_ratio: opts.aspectRatio,
-      resolution: targetRes,
-      duration: String(targetDur),
-      generate_audio: opts.generateAudio ?? true,
-    }),
+    body: JSON.stringify(requestBody),
   });
 
   if (!submitRes.ok) {
     const err = await submitRes.text().catch(() => '');
-    throw new Error(`fal.ai Seedance submit failed [${submitRes.status}]: ${scrubText(err).slice(0, 320)}`);
+    throw new Error(`fal.ai ${MODEL_NAMES[opts.backend]} submit failed [${submitRes.status}]: ${scrubText(err).slice(0, 320)}`);
   }
 
   const queued = (await submitRes.json()) as {
@@ -955,23 +1346,7 @@ async function runAnimeVideoJob(
   const outName = `${renderId}.mp4`;
   const expectedOutPath = path.join(shotDir, outName);
   const expectedOutUrl = `/exports/${safeShot}/${outName}`;
-
-  interface FalJobManifest {
-    renderId: string;
-    shotId: string;
-    backend: VideoBackendId;
-    endpoint: string;
-    requestId: string;
-    statusUrl: string;
-    responseUrl: string;
-    remoteVideoUrl: string | null;
-    localOutputPath: string;
-    localOutputUrl: string;
-    resolution: string;
-    durationSec: number;
-    status: string;
-    events: Array<{ at: string; event: string; detail?: string }>;
-  }
+  const uploadedKeyframesCount = (startImageUrl ? 1 : 0) + (endImageUrl ? 1 : 0);
 
   const manifest: FalJobManifest = {
     renderId,
@@ -991,24 +1366,21 @@ async function runAnimeVideoJob(
       {
         at: new Date().toISOString(),
         event: 'submitted',
-        detail: `Uploaded ${uploadedVideos.length} video(s) + ${uploadedImages.length} image(s) to fal.ai ${endpoint}`,
+        detail: `Uploaded ${uploadedVideos.length} video(s) + ${uploadedImages.length + uploadedKeyframesCount} image(s) to fal.ai ${endpoint}`,
       },
     ],
   };
-  const writeManifest = () => {
-    try {
-      fs.writeFileSync(jobLogPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-    } catch {
-      // ignore disk log errors
-    }
-  };
-  writeManifest();
+  try {
+    fs.writeFileSync(jobLogPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  } catch {
+    // ignore disk log errors
+  }
 
   log.info('fal.submitted', {
     renderId,
     endpoint,
     requestId: queued.request_id,
-    uploads: uploadedVideos.length + uploadedImages.length,
+    uploads: uploadedVideos.length + uploadedImages.length + uploadedKeyframesCount,
     resolution: targetRes,
     durationSec: targetDur,
     jobLogPath,
@@ -1019,11 +1391,11 @@ async function runAnimeVideoJob(
   const initialRec: VideoRenderRecord = {
     id: renderId,
     shotId: opts.shotId,
-    backend: opts.backend,
+    backend: opts.backend as VideoRenderRecord['backend'],
     status: 'running',
     prompt: opts.prompt,
-    guideUrl: opts.guideUrl,
-    guidePath: opts.guidePath,
+    guideUrl: opts.guideUrl ?? '',
+    guidePath: opts.guidePath ?? opts.startImagePath ?? '',
     outputUrl: null,
     outputPath: null,
     workflowPath: jobLogPath,
@@ -1037,119 +1409,237 @@ async function runAnimeVideoJob(
   };
   db.saveVideoRender(initialRec);
 
-  // Poll fal.ai queue asynchronously so HTTP/tRPC never times out while Seedance renders
-  // Render queue: this background task finishes the job
-  queue.handedOver = true;
-  void (async () => {
-    try {
-      // The fal key goes in these requests' headers, so they must stay on fal.run
-      if (!isHttpsHostUnder(queued.status_url, ['fal.run']) || !isHttpsHostUnder(queued.response_url, ['fal.run'])) {
-        throw new Error('Refusing to send the fal.ai key to an address outside fal.run.');
-      }
-      let lastStatus = 'UNKNOWN';
-      let lastQueueNote = '';
-      const deadline = Date.now() + 600_000;
-      while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 4000));
-        const stRes = await fetch(queued.status_url, {
-          headers: { Authorization: `Key ${falKey}` },
-        });
-        if (!stRes.ok) continue;
-        const st = (await stRes.json()) as { status: string; queue_position?: number };
-        if (st.status !== lastStatus) {
-          manifest.events.push({ at: new Date().toISOString(), event: 'status', detail: st.status });
-          writeManifest();
-        }
-        lastStatus = st.status;
-        // fal's queue_position counts from 0 for the next in line
-        const note =
-          st.status === 'IN_QUEUE'
-            ? typeof st.queue_position === 'number'
-              ? `Number ${st.queue_position + 1} in line at fal.ai`
-              : 'Waiting in line at fal.ai'
-            : st.status === 'IN_PROGRESS'
-              ? 'fal.ai is rendering'
-              : '';
-        if (note && note !== lastQueueNote) {
-          lastQueueNote = note;
-          if (st.status === 'IN_QUEUE') updateJob(queue.id, { status: 'queued', detail: note });
-          else updateJob(queue.id, { status: 'running', detail: note });
-        }
-        if (st.status === 'COMPLETED') break;
-        if (st.status === 'FAILED') throw new Error(`fal.ai Seedance job ${queued.request_id} failed.`);
-      }
-      if (lastStatus !== 'COMPLETED') {
-        throw new Error(`fal.ai Seedance job ${queued.request_id} timed out (${lastStatus}).`);
-      }
-
-      updateJob(queue.id, { status: 'running', detail: 'Downloading the finished video' });
-      const finalRes = await fetch(queued.response_url, {
-        headers: { Authorization: `Key ${falKey}` },
-      });
-      if (!finalRes.ok) {
-        // fal puts the reason a request was refused in the result body; it never holds the key
-        const why = await finalRes.text().catch(() => '');
-        throw new Error(`Failed to fetch fal.ai result [${finalRes.status}]${why ? `: ${scrubText(why).slice(0, 400)}` : ''}`);
-      }
-      const resultJson = (await finalRes.json()) as {
-        video?: { url?: string };
-        draft_id?: string;
-      };
-      const remoteVideoUrl = resultJson.video?.url;
-      if (!remoteVideoUrl) {
-        throw new Error('fal.ai returned no output video URL.');
-      }
-
-      manifest.remoteVideoUrl = remoteVideoUrl;
-      manifest.events.push({ at: new Date().toISOString(), event: 'downloading', detail: remoteVideoUrl });
-      writeManifest();
-
-      // Resolves the host and checks every redirect: the finished video must come from the public internet
-      const dl = await fetchPublicHttps(remoteVideoUrl);
-      if (!dl.ok) throw new Error(`Could not download the finished video [${dl.status}].`);
-      const buf = Buffer.from(await dl.arrayBuffer());
-      fs.writeFileSync(expectedOutPath, buf);
-      await embedClipMetadata(expectedOutPath, {
-        backend: opts.backend,
-        resolution: targetRes,
-        durationSec: targetDur,
-        costUsd: initialRec.estimatedCostUsd,
-        shotId: opts.shotId,
-      });
-      manifest.status = 'completed';
-      manifest.events.push({
-        at: new Date().toISOString(),
-        event: 'cached_locally',
-        detail: `${expectedOutPath} (${buf.length} bytes)`,
-      });
-      writeManifest();
-      log.info('render.saved', { renderId, shotId: opts.shotId, outputPath: expectedOutPath, backend: opts.backend, bytes: buf.length });
-
-      db.saveVideoRender({
-        ...initialRec,
-        status: 'completed',
-        outputUrl: expectedOutUrl,
-        outputPath: expectedOutPath,
-        workflowPath: jobLogPath,
-        draftId: resultJson.draft_id ?? queued.request_id,
-      });
-      updateJob(queue.id, { status: 'done', outputPath: expectedOutPath, refId: renderId, detail: '' });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      updateJob(queue.id, { status: 'failed', error: reasonOf(err), detail: '' });
-      manifest.status = 'failed';
-      manifest.events.push({ at: new Date().toISOString(), event: 'failed', detail: msg });
-      writeManifest();
-      log.error('render.failed', err, { renderId, shotId: opts.shotId, backend: opts.backend, jobLogPath });
-      db.saveVideoRender({
-        ...initialRec,
-        status: 'failed',
-        workflowPath: jobLogPath,
-      });
-    }
-  })();
+  // Poll fal.ai queue asynchronously so HTTP/tRPC never times out while cloud video renders
+  startFalBackgroundPoller({
+    db,
+    falKey,
+    backend: opts.backend,
+    shotId: opts.shotId,
+    renderId,
+    targetRes,
+    targetDur,
+    queued,
+    manifest,
+    jobLogPath,
+    expectedOutPath,
+    expectedOutUrl,
+    initialRec,
+    queue,
+  });
 
   return initialRec;
+}
+
+/**
+ * Promotes a completed Kling 4.5 Preview 480p Draft render to full 1080p via fal.ai's
+ * `kling/v4.5-preview/draft-to-video` endpoint using its `draft_id`, polls asynchronously,
+ * caches the 1080p MP4 into `exports/<shot>/`, embeds clip metadata, and saves a new `video_renders` row.
+ */
+export async function promoteVideoDraft(
+  db: AnimeFluxDB,
+  opts: { shotId: string; renderId: string; draftId?: string; falKey?: string }
+): Promise<VideoRenderRecord> {
+  const renders = db.listVideoRenders(opts.shotId);
+  const source = renders.find((r) => r.id === opts.renderId) ?? null;
+  const explicitDraftId = opts.draftId?.trim() || '';
+
+  if (!source && !explicitDraftId) {
+    throw new Error(`Video render ${opts.renderId} not found for shot ${opts.shotId}.`);
+  }
+
+  let sourceManifest: Record<string, unknown> | null = null;
+  if (source?.workflowPath && source.workflowPath.endsWith('.json') && fs.existsSync(source.workflowPath)) {
+    try {
+      sourceManifest = JSON.parse(fs.readFileSync(source.workflowPath, 'utf8')) as Record<string, unknown>;
+    } catch {
+      sourceManifest = null;
+    }
+  }
+
+  if (source && (source.backend as string) !== 'kling-4.5-i2v' && (source.backend as string) !== 'kling-4.5-t2v') {
+    throw new Error(
+      `Render ${opts.renderId} uses backend "${source.backend}". Only Kling 4.5 Preview 480p drafts can be promoted to 1080p.`
+    );
+  }
+  if (source && !explicitDraftId && source.status !== 'completed') {
+    throw new Error(
+      `Render ${opts.renderId} is not completed yet (status: ${source.status}). Wait for the 480p draft to finish before promoting.`
+    );
+  }
+  if (source && !explicitDraftId && source.resolution !== '480p') {
+    throw new Error(
+      `Render ${opts.renderId} is already ${source.resolution}. Only 480p Kling 4.5 drafts can be promoted to 1080p.`
+    );
+  }
+
+  const manifestDraftId = typeof sourceManifest?.draftId === 'string' ? sourceManifest.draftId.trim() : '';
+  const resolvedDraftId = explicitDraftId || manifestDraftId || source?.draftId?.trim() || '';
+  if (!resolvedDraftId) {
+    throw new Error(`Render ${opts.renderId} has no Kling 4.5 draft_id to promote.`);
+  }
+  if (
+    !explicitDraftId &&
+    typeof sourceManifest?.requestId === 'string' &&
+    resolvedDraftId === sourceManifest.requestId &&
+    !manifestDraftId
+  ) {
+    throw new Error(`Render ${opts.renderId} has no Kling 4.5 draft_id (only a fal.ai request ID was saved).`);
+  }
+
+  const falKey = (opts.falKey || currentServiceKey('fal')).trim();
+  if (!falKey) {
+    throw new Error(
+      'The studio has no fal.ai key. Add one under Settings, or paste a FAL_KEY in the Export dialog.'
+    );
+  }
+  addLogSecret(falKey);
+
+  const sourceBackend: VideoBackendId =
+    (source?.backend as string) === 'kling-4.5-t2v' ? 'kling-4.5-t2v' : 'kling-4.5-i2v';
+  const durationSec = source?.durationSec && source.durationSec > 0 ? source.durationSec : 5;
+  const targetRes = '1080p' as const;
+  const endpoint = KLING_DRAFT_TO_VIDEO_ENDPOINT;
+
+  return log.span(
+    'render.promote_draft',
+    { shotId: opts.shotId, sourceRenderId: opts.renderId, backend: sourceBackend, resolution: targetRes },
+    async () => {
+      let title = opts.shotId;
+      try {
+        title = db.loadShot(opts.shotId)?.title || opts.shotId;
+      } catch {
+        // The id will do
+      }
+      const queue: VideoQueue = {
+        id: startJob({
+          service: 'fal',
+          kind: 'video',
+          label: `Shot ${title}, ${MODEL_NAMES[sourceBackend]} 1080p (Promote Draft)`,
+          shotId: opts.shotId,
+          detail: 'Submitting Kling 4.5 draft promotion to fal.ai',
+        }),
+        handedOver: false,
+      };
+
+      try {
+        const shotDir = getExportsDir(opts.shotId);
+        const safeShot = opts.shotId.replace(/[^a-z0-9_-]+/gi, '_');
+        const renderId = `render-${sourceBackend}-${Date.now()}`;
+        updateJob(queue.id, { refId: renderId });
+
+        const submitRes = await fetch(`https://queue.fal.run/${endpoint}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Key ${falKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ draft_id: resolvedDraftId }),
+        });
+
+        if (!submitRes.ok) {
+          const err = await submitRes.text().catch(() => '');
+          throw new Error(
+            `fal.ai Kling 4.5 draft-to-video submit failed [${submitRes.status}]: ${scrubText(err).slice(0, 320)}`
+          );
+        }
+
+        const queued = (await submitRes.json()) as {
+          request_id: string;
+          status_url: string;
+          response_url: string;
+        };
+
+        const jobLogPath = path.join(shotDir, `${renderId}_job.json`);
+        const outName = `${renderId}.mp4`;
+        const expectedOutPath = path.join(shotDir, outName);
+        const expectedOutUrl = `/exports/${safeShot}/${outName}`;
+
+        const manifest: FalJobManifest = {
+          renderId,
+          shotId: opts.shotId,
+          backend: sourceBackend,
+          endpoint,
+          requestId: queued.request_id,
+          statusUrl: queued.status_url,
+          responseUrl: queued.response_url,
+          remoteVideoUrl: null,
+          localOutputPath: expectedOutPath,
+          localOutputUrl: expectedOutUrl,
+          resolution: targetRes,
+          durationSec,
+          status: 'running',
+          sourceRenderId: source?.id ?? opts.renderId,
+          sourceDraftId: resolvedDraftId,
+          events: [
+            {
+              at: new Date().toISOString(),
+              event: 'submitted',
+              detail: `Promoted Kling 4.5 draft ${resolvedDraftId} via fal.ai ${endpoint}`,
+            },
+          ],
+        };
+        try {
+          fs.writeFileSync(jobLogPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+        } catch {
+          // ignore disk log errors
+        }
+
+        log.info('fal.draft_promote_submitted', {
+          renderId,
+          sourceRenderId: opts.renderId,
+          endpoint,
+          requestId: queued.request_id,
+          resolution: targetRes,
+          durationSec,
+          jobLogPath,
+        });
+
+        updateJob(queue.id, { status: 'queued', detail: 'Waiting for a place at fal.ai' });
+        const initialRec: VideoRenderRecord = {
+          id: renderId,
+          shotId: opts.shotId,
+          backend: sourceBackend as VideoRenderRecord['backend'],
+          status: 'running',
+          prompt: source?.prompt ?? `Promoted from Kling 4.5 draft ${resolvedDraftId}`,
+          guideUrl: source?.guideUrl ?? '',
+          guidePath: source?.guidePath ?? '',
+          outputUrl: null,
+          outputPath: null,
+          workflowPath: jobLogPath,
+          draftId: queued.request_id,
+          resolution: targetRes,
+          durationSec,
+          estimatedCostUsd: estimateVideoCostUsd(sourceBackend, targetRes, durationSec),
+          actualCostUsd: null,
+          createdAt: Date.now(),
+          segmentStart: source?.segmentStart ?? null,
+        };
+        db.saveVideoRender(initialRec);
+
+        startFalBackgroundPoller({
+          db,
+          falKey,
+          backend: sourceBackend,
+          shotId: opts.shotId,
+          renderId,
+          targetRes,
+          targetDur: durationSec,
+          queued,
+          manifest,
+          jobLogPath,
+          expectedOutPath,
+          expectedOutUrl,
+          initialRec,
+          queue,
+        });
+
+        return initialRec;
+      } catch (err) {
+        if (!queue.handedOver) updateJob(queue.id, { status: 'failed', error: reasonOf(err), detail: '' });
+        throw err;
+      }
+    }
+  );
 }
 
 /**
@@ -1183,7 +1673,9 @@ export async function syncVideoRender(
   if (rec.backend !== 'minimax-h3-local') {
     const falKey = (opts.falKey || currentServiceKey('fal')).trim();
     addLogSecret(falKey);
-    const endpoint = FAL_ENDPOINTS[rec.backend as Exclude<VideoBackendId, 'minimax-h3-local'>];
+    const endpoint =
+      (typeof jobLog?.endpoint === 'string' && jobLog.endpoint.trim()) ||
+      FAL_ENDPOINTS[rec.backend as Exclude<VideoBackendId, 'minimax-h3-local'>];
     const reqId = (jobLog?.requestId as string | undefined) ?? rec.draftId;
     const statusUrl =
       (jobLog?.statusUrl as string | undefined) ??
@@ -1205,7 +1697,11 @@ export async function syncVideoRender(
         if (st.status === 'COMPLETED') {
           const finalRes = await fetch(responseUrl, { headers: { Authorization: `Key ${falKey}` } });
           if (finalRes.ok) {
-            const resultJson = (await finalRes.json()) as { video?: { url?: string }; draft_id?: string };
+            const resultJson = (await finalRes.json()) as {
+              video?: { url?: string };
+              draft_id?: string;
+              draft_expires_at?: string | number;
+            };
             const remoteUrl = resultJson.video?.url;
             if (remoteUrl) {
               const shotDir = getExportsDir(rec.shotId);
@@ -1217,6 +1713,13 @@ export async function syncVideoRender(
               if (!dl.ok) throw new Error(`Could not download the finished video [${dl.status}].`);
               const buf = Buffer.from(await dl.arrayBuffer());
               fs.writeFileSync(outPath, buf);
+              await embedClipMetadata(outPath, {
+                backend: rec.backend,
+                resolution: rec.resolution,
+                durationSec: rec.durationSec,
+                costUsd: rec.actualCostUsd ?? rec.estimatedCostUsd ?? 0,
+                shotId: rec.shotId,
+              });
               const updated: VideoRenderRecord = {
                 ...rec,
                 status: 'completed',
@@ -1230,6 +1733,8 @@ export async function syncVideoRender(
                 jobLog.remoteVideoUrl = remoteUrl;
                 jobLog.localOutputPath = outPath;
                 jobLog.localOutputUrl = outUrl;
+                if (resultJson.draft_id) jobLog.draftId = resultJson.draft_id;
+                if (resultJson.draft_expires_at !== undefined) jobLog.draftExpiresAt = resultJson.draft_expires_at;
                 fs.writeFileSync(jobLogPath, `${JSON.stringify(jobLog, null, 2)}\n`, 'utf8');
               }
               log.info('render.synced_and_cached', { renderId: rec.id, outPath, bytes: buf.length });
@@ -1254,13 +1759,42 @@ type VideoJobOpts = Parameters<typeof runAnimeVideoJob>[1];
 /**
  * Checks what the caller names before anything reads or uploads it. Each file must be inside the
  * studio's assets or exports folder; each address must be this computer. Returns a copy with the real paths.
- * A missing reference image, depth or mask file is skipped, as before; a missing guide is a friendly error.
+ * A missing reference image, depth or mask file is skipped, as before; a missing guide is a friendly error
+ * for backends that require one (guidePath is optional for Kling 4.5 T2V and for Kling 4.5 I2V with startImagePath).
  */
 function vetCallerInputs(opts: VideoJobOpts): VideoJobOpts {
-  if (!opts.guidePath || !fs.existsSync(opts.guidePath)) {
-    throw new Error(`Exported screening video not found at ${opts.guidePath}. Export the screening MP4 first.`);
+  const startImagePath = opts.startImagePath !== undefined ? studioMediaPath(opts.startImagePath, 'Start image') : undefined;
+  const endImagePath = opts.endImagePath !== undefined ? studioMediaPath(opts.endImagePath, 'End image') : undefined;
+
+  const isKling45T2v = opts.backend === 'kling-4.5-t2v';
+  const isKling45I2v = opts.backend === 'kling-4.5-i2v';
+  let guidePath: string | undefined;
+
+  if (isKling45T2v) {
+    if (opts.guidePath) {
+      if (!fs.existsSync(opts.guidePath)) {
+        throw new Error(`Exported screening video not found at ${opts.guidePath}. Export the screening MP4 first.`);
+      }
+      guidePath = studioMediaPath(opts.guidePath, 'Guide video');
+    }
+  } else if (isKling45I2v) {
+    if (opts.guidePath) {
+      if (!fs.existsSync(opts.guidePath)) {
+        throw new Error(`Exported screening video not found at ${opts.guidePath}. Export the screening MP4 first.`);
+      }
+      guidePath = studioMediaPath(opts.guidePath, 'Guide video');
+    } else if (!startImagePath) {
+      throw new Error(
+        'Kling 4.5 Image-to-Video requires either startImagePath or a guidePath (screening MP4 to extract start/end frames from).'
+      );
+    }
+  } else {
+    if (!opts.guidePath || !fs.existsSync(opts.guidePath)) {
+      throw new Error(`Exported screening video not found at ${opts.guidePath}. Export the screening MP4 first.`);
+    }
+    guidePath = studioMediaPath(opts.guidePath, 'Guide video');
   }
-  const guidePath = studioMediaPath(opts.guidePath, 'Guide video');
+
   const present = (p: string | undefined, what: string) => (p && fs.existsSync(p) ? studioMediaPath(p, what) : undefined);
   const depthPath = present(opts.depthPath, 'Depth video');
   const maskPath = present(opts.maskPath, 'Mask video');
@@ -1269,7 +1803,7 @@ function vetCallerInputs(opts: VideoJobOpts): VideoJobOpts {
     return real ? [real] : [];
   });
   const comfyUrl = opts.comfyUrl ? loopbackUrl(opts.comfyUrl, 'ComfyUI address') : undefined;
-  return { ...opts, guidePath, depthPath, maskPath, extraRefImagePaths, comfyUrl };
+  return { ...opts, guidePath, startImagePath, endImagePath, depthPath, maskPath, extraRefImagePaths, comfyUrl };
 }
 
 export async function generateAnimeVideo(db: AnimeFluxDB, opts: VideoJobOpts): Promise<VideoRenderRecord> {
@@ -1287,6 +1821,10 @@ const MODEL_NAMES: Record<VideoBackendId, string> = {
   'seedance-2.0-fast': 'Seedance 2.0 Fast',
   'seedance-2.5-us': 'Seedance 2.5',
   'seedance-2.5-flash': 'Seedance 2.5 Flash',
+  'kling-4.5-i2v': 'Kling 4.5 Preview (I2V)',
+  'kling-4.5-t2v': 'Kling 4.5 Preview (T2V)',
+  'kling-4.0-r2v': 'Kling 4.0 R2V',
+  'kling-4.0-flash-r2v': 'Kling 4.0 Flash R2V',
 };
 
 /**
@@ -1296,9 +1834,10 @@ const MODEL_NAMES: Record<VideoBackendId, string> = {
 async function queuedVideoJob(db: AnimeFluxDB, opts: Parameters<typeof runAnimeVideoJob>[1]): Promise<VideoRenderRecord> {
   const localReady = opts.backend === 'minimax-h3-local' && getLocalH3Status().ready;
   const service: JobService = opts.backend !== 'minimax-h3-local' ? 'fal' : localReady ? 'local-gpu' : 'comfyui';
-  let resolution = opts.resolution ?? (opts.backend === 'minimax-h3-local' ? (localReady ? '480p' : '720p') : '480p');
-  // Seedance 2.0 has no 1080p; it renders 720p instead
-  if (resolution === '1080p' && (opts.backend === 'seedance-2.0' || opts.backend === 'seedance-2.0-fast')) resolution = '720p';
+  const resolution = normalizeVideoResolution(
+    opts.backend,
+    opts.resolution ?? (opts.backend === 'minimax-h3-local' ? (localReady ? '480p' : '720p') : '480p')
+  );
   let title = opts.shotId;
   try {
     title = db.loadShot(opts.shotId)?.title || opts.shotId;

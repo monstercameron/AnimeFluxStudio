@@ -2,8 +2,9 @@ import {clipFrames,clipName,layerFrames,markerFrame,timecode,transitionNames,typ
 import {busNames,cueRoles} from '../core/sequenceAudio';
 import {useMemo,useState} from 'react';
 import type {AudioRole} from '../core/sequenceAudio';
+import {InlineWaveform} from './InlineWaveform';
 
-type Span={start:number;end:number;name:string;transition?:number;cueId?:string};
+type Span={start:number;end:number;name:string;transition?:number;cueId?:string;hidden?:boolean};
 type Props={seq:Sequence;total:number;frame:number;seek:(frame:number)=>void;snap:boolean;pick:(id:string)=>void;
   move:(id:string,frame:number,role:AudioRole)=>void};
 const cueMime='application/x-anime-episode-cue';
@@ -16,9 +17,9 @@ function buildRows(seq:Sequence,total:number) {
     return {start,end:at,name:(clip.label ?? clipName(clip.path))+(tr?' · '+transitionNames[tr.kind]:''),
       transition:tr?Math.min(at-start,Math.max(1,Math.round(tr.seconds*seq.fps))):0};
   })});
-  for(const [kind,label] of [['image','Images'],['title','Titles'],['subtitle','Subtitles']] as const){
+  for(const [kind,label] of [['video','Overlays'],['image','Images'],['title','Titles'],['subtitle','Subtitles']] as const){
     const lanes:Span[][]=[];
-    const spans=seq.layers.filter(l=>l.kind===kind).map(l=>({...layerFrames(l,seq.fps),name:l.kind==='image'?clipName(l.path):l.text})).sort((a,b)=>a.start-b.start);
+    const spans=seq.layers.filter(l=>l.kind===kind).map(l=>({...layerFrames(l,seq.fps),name:l.kind==='image' || l.kind==='video'?clipName(l.path):l.text,hidden:l.hidden})).sort((a,b)=>a.start-b.start);
     for(const span of spans){
       if(span.start>=total)continue;
       const lane=lanes.find(items=>items[items.length-1].end<=span.start);
@@ -42,6 +43,7 @@ function buildRows(seq:Sequence,total:number) {
 }
 export function TimelineOverview({seq,total,frame,seek,pick,move,snap}:Props) {
   const rows=useMemo(()=>buildRows(seq,total),[seq.clips,seq.layers,seq.audioCues,seq.fps,total]);
+  const cueById=useMemo(()=>new Map(seq.audioCues.map(c=>[c.id,c])),[seq.audioCues]);
   const [zoom,setZoom]=useState(1),[windowStart,setWindowStart]=useState(0);
   const width=Math.max(1,Math.ceil(total/zoom)),first=Math.max(0,Math.min(total-width,windowStart)),last=Math.min(total,first+width);
   const markers=useMemo(()=>seq.markers.map(m=>({...m,frame:markerFrame(m,seq.fps)})).filter(m=>m.frame>=first && m.frame<last),[seq.markers,seq.fps,first,last]);
@@ -61,11 +63,18 @@ export function TimelineOverview({seq,total,frame,seek,pick,move,snap}:Props) {
           if(snap){const tolerance=Math.min(seq.fps*.25,Math.max(1,6*width/box.width));
             const near=markers.filter(m=>Math.abs(m.frame-at)<=tolerance).sort((a,b)=>Math.abs(a.frame-at)-Math.abs(b.frame-at))[0];if(near)at=near.frame;}
           move(id,at,role);}}>
-        {spans.filter(s=>s.start<last && s.end>first).map((s,j)=><button type="button" key={s.cueId ?? j} title={s.name} aria-label={label+' at '+timecode(s.start/seq.fps,seq.fps)+' · '+s.name}
-          draggable={!!s.cueId} onDragStart={e=>{if(s.cueId){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData(cueMime,s.cueId+' '+Math.max(0,pos(e.clientX,e.currentTarget.parentElement!.getBoundingClientRect())-s.start));}}}
-          onClick={e=>{if(s.cueId){e.stopPropagation();pick(s.cueId);seek(s.start);}else if(!e.detail){e.stopPropagation();seek(s.start);}}}
-          style={{left:(100*(Math.max(s.start,first)-first)/width)+'%',width:(100*(Math.min(last,s.end)-Math.max(s.start,first))/width)+'%'}}>
-          {!!s.transition && s.start+s.transition>first && <i style={{width:(100*Math.min(s.transition,s.end-s.start)/(s.end-s.start))+'%'}}/>}{s.name}</button>)}
+        {spans.filter(s=>s.start<last && s.end>first).map((s,j)=>{
+          const cue=s.cueId?cueById.get(s.cueId):undefined;
+          const hiddenTag=s.hidden?' (hidden)':'';
+          return <button type="button" key={s.cueId ?? j} title={s.name+hiddenTag} aria-label={label+' at '+timecode(s.start/seq.fps,seq.fps)+' · '+s.name+hiddenTag}
+            draggable={!!s.cueId} onDragStart={e=>{if(s.cueId){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData(cueMime,s.cueId+' '+Math.max(0,pos(e.clientX,e.currentTarget.parentElement!.getBoundingClientRect())-s.start));}}}
+            onClick={e=>{if(s.cueId){e.stopPropagation();pick(s.cueId);seek(s.start);}else if(!e.detail){e.stopPropagation();seek(s.start);}}}
+            style={{left:(100*(Math.max(s.start,first)-first)/width)+'%',width:(100*(Math.min(last,s.end)-Math.max(s.start,first))/width)+'%',...(s.hidden?{opacity:0.35,borderStyle:'dashed',borderWidth:'1px',borderColor:'var(--line-strong)',boxSizing:'border-box' as const}:{})}}>
+            {cue && <InlineWaveform path={cue.path} sourceIn={cue.sourceIn} sourceOut={cue.sourceOut} length={cue.length} loop={cue.loop} loopOffset={cue.loopOffset}/>}
+            {!!s.transition && s.start+s.transition>first && <i style={{width:(100*Math.min(s.transition,s.end-s.start)/(s.end-s.start))+'%'}}/>}
+            {cue?<span className="cut-track-label" style={{position:'relative',zIndex:1}}>{s.name}</span>:s.name}
+          </button>;
+        })}
         {markers.map(m=><i key={m.id} className="cut-track-marker" title={m.label} style={{left:(100*(m.frame-first)/width)+'%'}}/>)}
         {frame>=first && frame<last && <i className="cut-track-head" style={{left:(100*(frame-first)/width)+'%'}}/>}
       </div></div>)}

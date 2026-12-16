@@ -4,6 +4,7 @@ import {
   buildMiniMaxH3Workflow,
   generateAnimeVideo,
   getLocalH3Status,
+  promoteVideoDraft,
   resolveShotReferenceImages,
   syncVideoRender,
   VideoBackendId,
@@ -17,13 +18,17 @@ const VIDEO_BACKEND_ENUM = z.enum([
   'seedance-2.0-fast',
   'seedance-2.5-us',
   'seedance-2.5-flash',
+  'kling-4.5-i2v',
+  'kling-4.5-t2v',
+  'kling-4.0-r2v',
+  'kling-4.0-flash-r2v',
   'minimax-h3-local',
 ]);
 
 export const videoModule: McpToolModule = {
   name: 'video',
   description:
-    'Configure video defaults, inspect shot reference images, generate anime video (Seedance 2.0/2.5 fal.ai or local MiniMax H3), and sync/cache remote outputs locally with full job logs',
+    'Configure video defaults, inspect shot reference images, generate anime video (Kling 4.5 Preview, Kling 4.0 V2V, Seedance 2.0/2.5 on fal.ai, or local MiniMax H3), promote Kling 4.5 480p drafts to 1080p, and sync/cache remote outputs locally with full job logs',
   register(server, ctx) {
     server.registerTool(
       'configure_video_defaults',
@@ -191,9 +196,9 @@ export const videoModule: McpToolModule = {
     server.registerTool(
       'generate_anime_video',
       {
-        title: 'Generate Anime Video (Seedance 2.0/2.5 fal.ai or MiniMax H3 Local)',
+        title: 'Generate Anime Video (Kling 4.5/4.0, Seedance 2.0/2.5 fal.ai, or MiniMax H3 Local)',
         description:
-          'Feed an exported screening MP4 + character sheets + 2D environment reference into Seedance 2.0/2.5 (fal.ai) or local MiniMax H3 Ref2VA. Persists a _job.json log so assets can always be downloaded & cached locally.',
+          'Generate anime video using Kling 4.5 Preview (I2V/T2V with 480p Draft Mode), Kling 4.0 R2V / Flash R2V (V2V), Seedance 2.0/2.5 (fal.ai), or local MiniMax H3 Ref2VA. guidePath/guideUrl are optional for Kling 4.5 T2V and for Kling 4.5 I2V when startImagePath is provided. Persists a _job.json log so assets can always be downloaded & cached locally.',
         inputSchema: {
           shotId: shotIdSchema,
           backend: VIDEO_BACKEND_ENUM.optional(),
@@ -201,8 +206,21 @@ export const videoModule: McpToolModule = {
           guidePath: z
             .string()
             .min(1)
-            .describe("Path to the screening MP4. The file must be inside the studio's assets or exports folder."),
-          guideUrl: z.string().min(1),
+            .optional()
+            .describe(
+              "Path to the screening MP4 (optional for Kling 4.5 T2V, or Kling 4.5 I2V when startImagePath is provided). The file must be inside the studio's assets or exports folder."
+            ),
+          guideUrl: z.string().min(1).optional(),
+          startImagePath: z
+            .string()
+            .min(1)
+            .optional()
+            .describe("Optional start keyframe image path for Kling 4.5 I2V. The file must be inside the studio's assets or exports folder."),
+          endImagePath: z
+            .string()
+            .min(1)
+            .optional()
+            .describe("Optional end keyframe image path for Kling 4.5 I2V. The file must be inside the studio's assets or exports folder."),
           depthPath: z
             .string()
             .optional()
@@ -212,7 +230,7 @@ export const videoModule: McpToolModule = {
             .optional()
             .describe("Optional mask video path. The file must be inside the studio's assets or exports folder."),
           aspectRatio: z.string().default('16:9'),
-          durationSec: z.number().min(1).max(30).default(10),
+          durationSec: z.number().min(1).max(45).default(10),
           resolution: z.enum(['480p', '720p', '1080p']).optional(),
           videoFrames: z.number().int().min(22).max(362).optional(),
           steps: z.number().int().min(4).max(30).optional(),
@@ -221,7 +239,7 @@ export const videoModule: McpToolModule = {
           generateAudio: z.boolean().default(true),
           extraRefImagePaths: z
             .array(z.string())
-            .max(9)
+            .max(10)
             .optional()
             .describe("Extra reference image paths. Each file must be inside the studio's assets or exports folder."),
           falKey: z.string().optional(),
@@ -241,6 +259,29 @@ export const videoModule: McpToolModule = {
             backend,
             resolution,
           });
+          return jsonResult({ ok: true, render });
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    );
+
+    server.registerTool(
+      'promote_video_draft',
+      {
+        title: 'Promote Kling 4.5 480p Draft to 1080p',
+        description:
+          'Promote a completed Kling 4.5 Preview 480p draft render to full 1080p via fal.ai draft-to-video using its draft_id ($0.197/s). Polls asynchronously, downloads & caches the 1080p MP4 locally in exports/<shotId>/, and saves a new video render record.',
+        inputSchema: {
+          shotId: shotIdSchema,
+          renderId: z.string().min(1),
+          draftId: z.string().min(1).optional().describe('Optional explicit Kling 4.5 draft_id override (e.g. fala1_...)'),
+          falKey: z.string().optional(),
+        },
+      },
+      async (args) => {
+        try {
+          const render = await promoteVideoDraft(ctx.db, args);
           return jsonResult({ ok: true, render });
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));

@@ -1,17 +1,36 @@
 import {useMemo,useState} from 'react';
 import {Clapperboard} from 'lucide-react';
+import {formatBinClipLabel,type BinClipLabel,type BinVideoLike} from '../core/binLabel';
 import {scenesInOrder,useSceneBoard} from './sceneLive';
 
 /** What the bin needs to know about a video: where it is, and which shot made it, as the gallery records. */
-export interface BinVideo {path:string;modified:number;origin?:{shotId?:string;what?:string;createdAt?:number;working?:boolean;finished?:boolean}}
+export type BinVideo = BinVideoLike;
+
+/** One video entry in the Media bin, with its formatted human-readable label. */
+export interface BinClipItem extends BinClipLabel {path:string}
 
 /** The videos that came from one scene's shots, in story order of scenes. */
-export interface SceneGroup {key:string;title:string;place:string;paths:string[]}
+export interface SceneGroup {key:string;title:string;place:string;paths:string[];items:BinClipItem[]}
 /** The finished render of one shot, as the cut would use it. */
 export interface ShotRender {shotId:string;path:string}
 export interface EpisodePlan {id:string;title:string;renders:ShotRender[];shots:number}
 
 const when=(v:BinVideo)=>v.origin?.createdAt ?? v.modified;
+
+/** Builds chronological 1-based take numbering per (shotId, what) so newer takes get higher numbers. */
+function indexTakes(videos:BinVideo[]) {
+  const buckets=new Map<string,BinVideo[]>();
+  for(const v of videos){
+    const key=`${v.origin?.shotId ?? ''}\0${v.origin?.what ?? ''}`;
+    buckets.set(key,[...(buckets.get(key) ?? []),v]);
+  }
+  const index=new Map<string,{takeIndex:number;takeCount:number}>();
+  for(const list of buckets.values()){
+    const sorted=[...list].sort((a,b)=>when(a)-when(b) || a.path.localeCompare(b.path));
+    sorted.forEach((v,i)=>index.set(v.path,{takeIndex:i+1,takeCount:sorted.length}));
+  }
+  return index;
+}
 
 /**
  * Sorts the bin by scene, and works out, per episode, the latest finished render of each shot in story order.
@@ -23,7 +42,16 @@ export function useSceneBin(videos:BinVideo[]) {
     const groups:SceneGroup[]=[];
     const episodes:EpisodePlan[]=[];
     const grouped=new Set<string>();
-    if(!board)return {groups,episodes,rest:videos.map(v=>v.path),ready:false};
+    const byPath=new Map<string,BinClipItem>();
+    const makeItem=(v:BinVideo,context?:Parameters<typeof formatBinClipLabel>[1]):BinClipItem=>{
+      const item={path:v.path,...formatBinClipLabel(v,context)};
+      byPath.set(v.path,item);
+      return item;
+    };
+    if(!board){
+      const restItems=videos.map(v=>makeItem(v));
+      return {groups,episodes,rest:videos.map(v=>v.path),restItems,byPath,ready:false};
+    }
     const byShot=new Map<string,BinVideo[]>();
     for(const v of videos){
       const id=v.origin?.shotId;
@@ -34,7 +62,11 @@ export function useSceneBin(videos:BinVideo[]) {
     for(const {scene,episodeTitle,episodeNumber,sceneNumber} of scenesInOrder(board)){
       const mine=scene.shots.flatMap(s=>byShot.get(s.id) ?? []).sort((a,b)=>when(b)-when(a));
       if(mine.length){
-        groups.push({key:scene.id,title:scene.title||'Untitled scene',place:episodeNumber && sceneNumber?`Episode ${episodeNumber}, scene ${sceneNumber}`:episodeTitle ?? '',paths:mine.map(v=>v.path)});
+        const shotIds=new Set(mine.map(v=>v.origin?.shotId).filter(Boolean));
+        const multiShotGroup=shotIds.size>1;
+        const takes=indexTakes(mine);
+        const items=mine.map(v=>makeItem(v,{...takes.get(v.path),multiShotGroup}));
+        groups.push({key:scene.id,title:scene.title||'Untitled scene',place:episodeNumber && sceneNumber?`Episode ${episodeNumber}, scene ${sceneNumber}`:episodeTitle ?? '',paths:mine.map(v=>v.path),items});
         mine.forEach(v=>grouped.add(v.path));
       }
       const owner=board.episodes.find(e=>e.scenes.some(s=>s.id===scene.id));
@@ -48,7 +80,9 @@ export function useSceneBin(videos:BinVideo[]) {
       plans.set(owner.id,plan);
     }
     for(const plan of plans.values())if(plan.renders.length)episodes.push(plan);
-    return {groups,episodes,rest:videos.map(v=>v.path).filter(p=>!grouped.has(p)),ready:true};
+    const restVideos=videos.filter(v=>!grouped.has(v.path));
+    const restItems=restVideos.map(v=>makeItem(v));
+    return {groups,episodes,rest:restVideos.map(v=>v.path),restItems,byPath,ready:true};
   },[board,videos]);
 }
 
