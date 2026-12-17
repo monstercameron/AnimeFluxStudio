@@ -35,6 +35,23 @@ const reverbSpecs:Record<ReverbPreset,ReverbSpec>={
 export function buildAudioFxFilters(fx?:AudioFx):string[] {
   if(!hasAudioFx(fx) || !fx)return [];
   const steps:string[]=[];
+  if(fx.declip){
+    steps.push('adeclip');
+  }
+  if(fx.declick){
+    steps.push('adeclick');
+  }
+  if(fx.denoise && (fx.denoise.strengthDb ?? 12)>0){
+    const nr=clamp(fx.denoise.strengthDb ?? 12,0.01,30);
+    const nf=clamp(fx.denoise.noiseFloorDb ?? -50,-80,-20);
+    if(fx.denoise.mode==='nlmeans'){
+      // Map strengthDb [0..30] to anlmdn s [0.0001..0.04]
+      const s=clamp(0.0005*(nr/10),0.0001,0.04);
+      steps.push(`anlmdn=s=${fmt(s,5)}:p=0.002:r=0.006`);
+    }else{
+      steps.push(`afftdn=nr=${fmt(nr,2)}:nf=${fmt(nf,2)}:tn=1`);
+    }
+  }
   if(fx.gate){
     const threshold=clamp(10**((fx.gate.thresholdDb ?? -45)/20),0.000031623,1);
     const release=fx.gate.releaseMs ?? 120;
@@ -59,6 +76,10 @@ export function buildAudioFxFilters(fx?:AudioFx):string[] {
     const makeup=makeupDb>=0?clamp(10**(makeupDb/20),1,64):1;
     steps.push(`acompressor=threshold=${fmt(threshold,6)}:ratio=${fmt(ratio,6)}:attack=${fmt(attack,6)}:release=${fmt(release,6)}:makeup=${fmt(makeup,6)}`);
     if(makeupDb<0)steps.push(`volume=${fmt(makeupDb,6)}dB`);
+  }
+  if(fx.stereoWidth!==undefined && fx.stereoWidth!==1){
+    const slev=clamp(fx.stereoWidth,0,2);
+    steps.push(`stereotools=mlev=1:slev=${fmt(slev,4)}`);
   }
   if(fx.reverb && (fx.reverb.wet ?? 0.3)>0){
     const spec=reverbSpecs[fx.reverb.preset ?? 'room'];

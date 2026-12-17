@@ -8,6 +8,7 @@ import {
   extractAudioPeaks,
   silenceDetectInput,
 } from '../../server/audioIntelligence';
+import { AUDIO_SAMPLE_RATE_HZ, buildPrecisionMeta } from '../../server/audioPrecision';
 import type { AnimeFluxDB } from '../../server/db';
 import { loadCut, withMixWindow } from '../../server/sequence';
 import { currentSeriesId } from '../../server/series';
@@ -86,7 +87,14 @@ export const audioIntelModule: McpToolModule = {
                 ),
               stem,
             );
-            return jsonResult({ ...data, sequenceId, revision, stem: stem ?? 'mix' });
+            const precision = buildPrecisionMeta({
+              timeResolutionMs: 0.1,
+              sampleRateHz: AUDIO_SAMPLE_RATE_HZ,
+              fps: sequence.fps,
+              amplitudePrecisionDb: 0.01,
+              uncertaintyNote: '48 kHz sample-decoded FFmpeg silencedetect with 0.1 ms timestamp rounding (4 decimals) and 0.01 dB floor precision.',
+            });
+            return jsonResult({ ...data, sequenceId, revision, stem: stem ?? 'mix', precision });
           }
           const data = await detectAudioSilences({
             path: path!,
@@ -95,7 +103,13 @@ export const audioIntelModule: McpToolModule = {
             startSeconds,
             windowSeconds,
           });
-          return jsonResult(data);
+          const precision = buildPrecisionMeta({
+            timeResolutionMs: 0.1,
+            sampleRateHz: AUDIO_SAMPLE_RATE_HZ,
+            amplitudePrecisionDb: 0.01,
+            uncertaintyNote: '48 kHz sample-decoded FFmpeg silencedetect with 0.1 ms timestamp rounding (4 decimals) and 0.01 dB floor precision.',
+          });
+          return jsonResult({ ...data, precision });
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
@@ -146,7 +160,14 @@ export const audioIntelModule: McpToolModule = {
                 ),
               stem,
             );
-            return jsonResult({ ...data, sequenceId, revision, fps: effectiveFps, stem: stem ?? 'mix' });
+            const precision = buildPrecisionMeta({
+              timeResolutionMs: 10,
+              sampleRateHz: AUDIO_SAMPLE_RATE_HZ,
+              fps: effectiveFps,
+              bpmPrecision: 0.01,
+              uncertaintyNote: '48 kHz onset-flux grid at 10 ms hop resolution; BPM rounded to 0.01 BPM and beat frames snapped to integer sequence frames.',
+            });
+            return jsonResult({ ...data, sequenceId, revision, fps: effectiveFps, stem: stem ?? 'mix', precision });
           }
           const data = await detectAudioBeats({
             path: path!,
@@ -156,7 +177,14 @@ export const audioIntelModule: McpToolModule = {
             maxBpm,
             fps,
           });
-          return jsonResult(data);
+          const precision = buildPrecisionMeta({
+            timeResolutionMs: 10,
+            sampleRateHz: AUDIO_SAMPLE_RATE_HZ,
+            fps,
+            bpmPrecision: 0.01,
+            uncertaintyNote: '48 kHz onset-flux grid at 10 ms hop resolution; BPM rounded to 0.01 BPM.',
+          });
+          return jsonResult({ ...data, precision });
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
@@ -180,7 +208,14 @@ export const audioIntelModule: McpToolModule = {
       async (args) => {
         try {
           const data = await extractAudioPeaks(args);
-          return jsonResult(data);
+          const spanSec = Math.max(0.0001, data.endSeconds - data.startSeconds);
+          const binMs = (spanSec * 1000) / Math.max(1, data.peaks.length);
+          const precision = buildPrecisionMeta({
+            timeResolutionMs: binMs,
+            sampleRateHz: AUDIO_SAMPLE_RATE_HZ,
+            uncertaintyNote: `48 kHz PCM aggregated into ${data.peaks.length} bins (${binMs.toFixed(2)} ms/bin); normalized [0..1] peak/RMS rounded to 4 decimals.`,
+          });
+          return jsonResult({ ...data, precision });
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }

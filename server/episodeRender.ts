@@ -16,6 +16,7 @@ import {chooseEncoder,encoderArgs,type VideoEncoder} from './episodeEncoder';
 import type {Delivery,Mastering} from '../src/core/delivery';
 import {masterEpisodeAudio,type MasteringReport} from './episodeMastering';
 import {measureLoudnessFile} from './episodeLoudness';
+import {buildFfmetadataChapters,buildSequenceRangeSrt,chaptersFromSequenceMarkers} from './containerTracks';
 
 const log=createLogger('sequence');
 async function expirePreviews(dir:string) {
@@ -93,6 +94,10 @@ async function applyGrade(inputLabel:string,a:Adjustments,filters:string[],uid:(
     cur=next;
   }
   const postSteps:string[]=[];
+  const celSharpen=a.celSharpen ?? 0;
+  if(celSharpen>0) {
+    postSteps.push('unsharp=5:5:'+(celSharpen*0.9).toFixed(3)+':5:5:0.0');
+  }
   const vignette=a.vignette ?? 0;
   if(vignette>0) {
     postSteps.push('vignette=angle='+(0.15+vignette*0.95).toFixed(4)+':mode=forward');
@@ -218,7 +223,7 @@ async function renderPicture(seq:Sequence,spans:Span[],range:RenderRange,preview
     filters.push(`${base}${other}blend=all_expr='${mix}':eof_action=pass${out}`);pieces.push(out);
   }
   filters.push(pieces.join('')+'concat=n='+pieces.length+':v=1:a=0[v]');
-  let video=await composeLayers(seq,w,h,work,args,filters,(p,kind)=>sourcePath(p,kind),inputs,range);
+  let video=await composeLayers(seq,w,h,work,args,filters,(p,kind)=>sourcePath(p,kind),inputs,range,{skipSubtitles:(seq.subtitleMode ?? 'burn')==='soft'});
   video=await applyGrade(video,seq,filters,uid);
   const graph=work+'/picture.txt';await fs.writeFile(graph,filters.join(';'));
   let pending='',reported=0;
@@ -344,18 +349,52 @@ export async function renderSequenceWork(seq:Sequence,preview:boolean,options:Re
       masteringReport=await masterEpisodeAudio(work+'/sound.ffconcat',wav,length,settings,options.signal);
       args.push('-i',wav);
     }else args.push('-f','concat','-safe','1','-i',work+'/sound.ffconcat');
+    let srtOutput='';
+    let chaptersCount=0;
+    let softSubsEmbedded=false;
     if(options.stem)args.push('-map','0:a:0','-c:a','pcm_f32le');
     else {
-      args.push('-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-profile:a','aac_low','-ar','48000');
+      let extraInput=2;
+      let subInputIdx:number|null=null;
+      let metaInputIdx:number|null=null;
+      const subMode=seq.subtitleMode ?? 'burn';
+      const wantSoftSub=subMode==='soft' || subMode==='both';
+      const builtSrt=wantSoftSub || (!preview && seq.emitSidecarSrt)?buildSequenceRangeSrt(seq,range):{srt:'',cueCount:0};
+      if(builtSrt.cueCount>0)srtOutput=builtSrt.srt;
+      if(wantSoftSub && builtSrt.cueCount>0){
+        const srtFile=work+'/subtitles.srt';
+        await fs.writeFile(srtFile,builtSrt.srt,'utf8');
+        args.push('-sub_charenc','UTF-8','-i',srtFile);
+        subInputIdx=extraInput++;
+        softSubsEmbedded=true;
+      }
+      const chapters=seq.embedChapters!==false?chaptersFromSequenceMarkers(seq,range):[];
+      if(chapters.length>0){
+        const metaFile=work+'/chapters.ffmeta';
+        await fs.writeFile(metaFile,buildFfmetadataChapters(chapters,seq.name || undefined),'utf8');
+        args.push('-f','ffmetadata','-i',metaFile);
+        metaInputIdx=extraInput++;
+        chaptersCount=chapters.length;
+      }
+      args.push('-map','0:v:0','-map','1:a:0');
+      if(subInputIdx!==null)args.push('-map',`${subInputIdx}:s:0`);
+      if(metaInputIdx!==null)args.push('-map_metadata',String(metaInputIdx),'-map_chapters',String(metaInputIdx));
+      args.push('-c:v','copy','-c:a','aac','-profile:a','aac_low','-ar','48000');
+      if(subInputIdx!==null){
+        const lang=(seq.subtitleLanguage ?? 'eng').toLowerCase();
+        args.push('-c:s','mov_text','-metadata:s:s:0',`language=${lang}`,'-disposition:s:0','default');
+      }
+      const isSurround=seq.channelMode==='surround_5_1';
       if(preset==='youtube_sdr'){
         // Omit the AAC encoder's negative preroll packet so picture and sound start at zero without MP4 edit lists.
-        args.push('-b:a',seq.channelMode==='mono'?'128k':'384k','-bsf:a',"noise=drop='lt(pts,0)'",'-use_editlist','0','-movflags','+faststart+negative_cts_offsets');
-      }else args.push('-b:a','192k','-movflags','+faststart');
+        args.push('-b:a',isSurround?'512k':seq.channelMode==='mono'?'128k':'384k','-bsf:a',"noise=drop='lt(pts,0)'",'-use_editlist','0','-movie_timescale','1000','-movflags','+faststart+negative_cts_offsets');
+      }else args.push('-b:a',isSurround?'384k':'192k','-movie_timescale','1000','-movflags','+faststart');
       if(preset==='mp4_hevc')args.push('-tag:v','hvc1');
     }
     let trimDb=0;
+    const surroundFilter=!options.stem && seq.channelMode==='surround_5_1'?',surround=chl_out=5.1:lfe_low=90:lfe_high=120':'';
     for(let attempt=0;attempt<3;attempt++){
-      await runFfmpeg([...args,'-af','asetpts=N/SR/TB'+(trimDb?',volume='+trimDb+'dB':''),'-y',temp],options.signal);
+      await runFfmpeg([...args,'-af','asetpts=N/SR/TB'+(trimDb?',volume='+trimDb+'dB':'')+surroundFilter,'-y',temp],options.signal);
       if(!masteringReport)break;
       options.progress?.(total,total,'checking loudness');
       const {integratedLufs,truePeakDbtp,loudnessRangeLu}=await measureLoudnessFile(temp,undefined,options.signal);
@@ -371,7 +410,14 @@ export async function renderSequenceWork(seq:Sequence,preview:boolean,options:Re
       }else trimDb-=over;
     }
     options.signal?.throwIfAborted();
-    await fs.rename(temp,path.join(dir,name));log.info('render.saved',{name,frames:total,sections:plan.length,stem:options.stem});
-    return {url:'/exports/'+folder+'/'+encodeURIComponent(name),name,encoder,deliveryPreset:options.stem?null:preset,masteringReport};
+    await fs.rename(temp,path.join(dir,name));
+    let sidecarSrtUrl:string|null=null;
+    if(!options.stem && !preview && seq.emitSidecarSrt && srtOutput){
+      const srtName=name.replace(/\.mp4$/i,'.srt');
+      await fs.writeFile(path.join(dir,srtName),srtOutput,'utf8');
+      sidecarSrtUrl='/exports/'+folder+'/'+encodeURIComponent(srtName);
+    }
+    log.info('render.saved',{name,frames:total,sections:plan.length,stem:options.stem,chaptersCount,softSubsEmbedded,sidecarSrtUrl});
+    return {url:'/exports/'+folder+'/'+encodeURIComponent(name),name,encoder,deliveryPreset:options.stem?null:preset,masteringReport,chaptersCount,softSubsEmbedded,sidecarSrtUrl};
   }finally{await fs.rm(temp,{force:true});await fs.rm(work,{recursive:true,force:true});}
 }

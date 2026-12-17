@@ -7,6 +7,7 @@ import {
   videoFilmstripInput,
   videoScopesInput,
 } from '../../server/videoScopes';
+import { buildPrecisionMeta } from '../../server/audioPrecision';
 import { errorResult, jsonResult, type McpToolModule } from '../registry';
 
 function jsonWithImages(
@@ -54,7 +55,13 @@ export const videoIntelModule: McpToolModule = {
         try {
           const res = await analyzeVideoScopes(args);
           const { imageBase64, mimeType, ...telemetry } = res;
-          return jsonWithImages(telemetry, [{ dataBase64: imageBase64, mimeType }]);
+          const precision = buildPrecisionMeta({
+            timeResolutionMs: res.fps > 0 ? 1000 / res.fps : 0.1,
+            fps: res.fps,
+            lumaIrePrecision: 0.01,
+            uncertaintyNote: `Frame-exact 8-bit luma/chroma scan at ${res.fps} fps (${(1000 / Math.max(1, res.fps)).toFixed(2)} ms/frame); studio-swing IRE (16=0, 235=100) rounded to 0.01 IRE.`,
+          });
+          return jsonWithImages({ ...telemetry, precision }, [{ dataBase64: imageBase64, mimeType }]);
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
@@ -80,7 +87,12 @@ export const videoIntelModule: McpToolModule = {
       async (args) => {
         try {
           const res = await detectVideoCuts(args);
-          return jsonResult(res);
+          const precision = buildPrecisionMeta({
+            timeResolutionMs: res.fps > 0 ? 1000 / res.fps : 0.1,
+            fps: res.fps,
+            uncertaintyNote: `Single-pass FFmpeg scdet/blackdetect/freezedetect aligned to exact video frames at ${res.fps} fps (${(1000 / Math.max(1, res.fps)).toFixed(2)} ms/frame).`,
+          });
+          return jsonResult({ ...res, precision });
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
@@ -108,7 +120,12 @@ export const videoIntelModule: McpToolModule = {
           const { thumbnails, ...meta } = res;
           const thumbnailMeta = thumbnails.map(({ dataBase64: _b64, ...item }) => item);
           const images = thumbnails.map((t) => ({ dataBase64: t.dataBase64, mimeType: t.mimeType }));
-          return jsonWithImages({ ...meta, thumbnails: thumbnailMeta }, images);
+          const precision = buildPrecisionMeta({
+            timeResolutionMs: meta.fps > 0 ? 1000 / meta.fps : 0.1,
+            fps: meta.fps,
+            uncertaintyNote: `Evenly spaced JPEG keyframes snapped to nearest frame at ${meta.fps} fps.`,
+          });
+          return jsonWithImages({ ...meta, thumbnails: thumbnailMeta, precision }, images);
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }

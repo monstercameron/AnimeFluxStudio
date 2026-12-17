@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import {layerAnchor,layerFrames,rateFraction,type CutLayer,type Sequence} from '../src/core/sequence';
+import {FONTS_DIR} from './fonts';
 import {createLogger} from './logger';
 import {videoInput} from './sequenceMedia';
 
@@ -30,22 +32,72 @@ function assFadeTag(fadeIn:number,fadeOut:number,fullDur:number,clipBefore:numbe
   const t3=Math.round(Math.max(t2,Math.min(visDur,fullDur-fadeOut-clipBefore))*1000);
   return '\\fade('+a1+',0,'+a3+',0,'+t2+','+t3+','+Math.round(visDur*1000)+')';
 }
+function hexToAssBgr(hex:string) {
+  const clean=hex.replace(/^#/,'');
+  return clean.slice(4,6)+clean.slice(2,4)+clean.slice(0,2);
+}
+function escapeAssFilterPath(p:string) {
+  return p.replace(/\\/g,'/').replace(/:/g,'\\:').replace(/'/g,"\\'");
+}
+function assMotionTags(layer:TextLayer,w:number,h:number,clipBefore:number,visDur:number) {
+  const anim=layer.animation;
+  if(!anim || anim==='none' || anim==='fade')return '';
+  const enterMs=Math.round(Math.min(0.45,Math.max(0.18,layer.fadeIn ?? 0.35))*1000);
+  const startMs=Math.max(0,Math.round(-clipBefore*1000));
+  const endMs=Math.max(startMs+1,startMs+enterMs);
+  if(clipBefore*1000>=enterMs)return '';
+  if(anim==='blur_in')return `\\blur14\\t(${startMs},${endMs},\\blur0)`;
+  if(anim==='tracking_expand') {
+    const target=layer.letterSpacing ?? 4;
+    const initial=Math.max(-4,target-10);
+    return `\\fsp${initial.toFixed(1)}\\t(${startMs},${endMs},\\fsp${target.toFixed(1)})`;
+  }
+  if(anim==='impact_slam')return `\\fscx132\\fscy132\\t(${startMs},${Math.max(startMs+1,startMs+160)},0.5,\\fscx100\\fscy100)`;
+  if(anim==='slide_up') {
+    const anchor=layerAnchor(layer);
+    const x=anchor.endsWith('left')?Math.round(w*0.07):anchor.endsWith('right')?Math.round(w*0.93):Math.round(w*0.5);
+    const y=anchor.startsWith('top')?Math.round(h*0.10):anchor.startsWith('bottom')?Math.round(h*0.90):Math.round(h*0.5);
+    const dy=Math.round(h*0.035);
+    return `\\move(${x},${y+dy},${x},${y},${startMs},${Math.min(Math.round(visDur*1000),endMs)})`;
+  }
+  return '';
+}
 export function textTrack(slices:TextSlice[],w:number,h:number,fps:number) {
   const marginX=Math.round(w*.055),marginY=Math.round(h*.06);
+  const defaultOutline=Math.max(1,Number((h*.0025).toFixed(2)));
   const lines=['[Script Info]','ScriptType: v4.00+','PlayResX: '+w,'PlayResY: '+h,'WrapStyle: 0','ScaledBorderAndShadow: yes',
     '[V4+ Styles]','Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    'Style: Base,Arial,32,&H00FFFFFF,&H00FFFFFF,&H00101010,&H88000000,0,0,0,0,100,100,0,0,1,'+Math.max(1,h*.0025)+',0,2,'+marginX+','+marginX+','+marginY+',1',
+    'Style: Base,Arial,32,&H00FFFFFF,&H00FFFFFF,&H00101010,&H88000000,0,0,0,0,100,100,0,0,1,'+defaultOutline+',0,2,'+marginX+','+marginX+','+marginY+',1',
+    'Style: Boxed,Arial,32,&H00FFFFFF,&H00FFFFFF,&H66000000,&H88000000,0,0,0,0,100,100,0,0,3,'+Math.max(8,Math.round(h*.012))+',0,2,'+marginX+','+marginX+','+marginY+',1',
     '[Events]','Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text'];
   slices.forEach(({layer,relStart,relEnd,fullDuration,clipBeforeSec},i)=>{
-    const color=(layer.color ?? '#ffffff').slice(1);
-    const bgr=color.slice(4)+color.slice(2,4)+color.slice(0,2);
+    const bgr=hexToAssBgr(layer.color ?? '#ffffff');
     const size=Math.round((layer.size ?? (layer.kind==='title'?.095:.054))*h);
     const fadeIn=Math.min(layer.fadeIn ?? 0,fullDuration),fadeOut=Math.min(layer.fadeOut ?? 0,fullDuration);
-    const fade=assFadeTag(fadeIn,fadeOut,fullDuration,clipBeforeSec,(relEnd-relStart)/fps);
+    const visDur=(relEnd-relStart)/fps;
+    const fade=assFadeTag(fadeIn,fadeOut,fullDuration,clipBeforeSec,visDur);
     // Keep user copy literal. Separate a typed backslash from ASS control letters.
     const literal=layer.text.replace(/\\/g,'\\\u2060').replace(/[{}]/g,'\\$&').replace(/\r\n?|\n/g,'\\N');
-    const style='{\\an'+alignments[layerAnchor(layer)]+'\\fs'+size+'\\b'+(layer.kind==='title'?1:0)+'\\c&H'+bgr+'&'+fade+'}';
-    lines.push('Dialogue: '+i+','+assTime(relStart,fps)+','+assTime(relEnd,fps)+',Base,,0,0,0,,'+style+literal);
+    const bold=layer.bold!==undefined?(layer.bold?1:0):(layer.kind==='title'?1:0);
+    const italic=layer.italic?1:0;
+    const fontTag=layer.fontFamily?`\\fn${layer.fontFamily.replace(/[\\{}]/g,'')}`:'';
+    const spacingTag=layer.letterSpacing!==undefined?`\\fsp${layer.letterSpacing.toFixed(1)}`:'';
+    const useBox=(layer.boxOpacity ?? 0)>0;
+    const styleName=useBox?'Boxed':'Base';
+    let borderTag='';
+    if(useBox){
+      const boxAlpha=Math.round((1-Math.min(1,Math.max(0,layer.boxOpacity ?? 0.65)))*255).toString(16).padStart(2,'0').toUpperCase();
+      const boxBgr=hexToAssBgr(layer.boxColor ?? '#0a0c10');
+      borderTag=`\\3c&H${boxBgr}&\\3a&H${boxAlpha}&`;
+    }else{
+      const outColor=layer.outlineColor?`\\3c&H${hexToAssBgr(layer.outlineColor)}&`:'';
+      const outWidth=layer.outlineWidth!==undefined?`\\bord${layer.outlineWidth.toFixed(2)}`:'';
+      borderTag=outColor+outWidth;
+    }
+    const shadowTag=layer.shadowDepth!==undefined?`\\shad${layer.shadowDepth.toFixed(2)}`:'';
+    const motion=assMotionTags(layer,w,h,clipBeforeSec,visDur);
+    const style='{\\an'+alignments[layerAnchor(layer)]+fontTag+'\\fs'+size+'\\b'+bold+(italic?'\\i1':'')+'\\c&H'+bgr+'&'+spacingTag+borderTag+shadowTag+motion+fade+'}';
+    lines.push('Dialogue: '+i+','+assTime(relStart,fps)+','+assTime(relEnd,fps)+','+styleName+',,0,0,0,,'+style+literal);
   });
   return lines.join('\n');
 }
@@ -60,6 +112,7 @@ export async function composeLayers(
   resolveMedia:(path:string,kind:'image'|'video')=>Promise<string>,
   firstMediaInput:number,
   range?:{startFrame:number;endFrame:number},
+  options?:{skipSubtitles?:boolean},
 ) {
   let video='v',input=firstMediaInput,serial=0;
   let text:TextSlice[]=[];
@@ -69,15 +122,19 @@ export async function composeLayers(
   const hiddenLayers=seq.layers.filter(l=>l.hidden).length;
   const visibleLayers=totalLayers-hiddenLayers;
   log.info('layers.compose',{totalLayers,visibleLayers,hiddenLayers,width:w,height:h,fps:Number(seq.fps.toFixed(3)),startFrame:rangeStart,endFrame:Number.isFinite(rangeEnd)?rangeEnd:null});
+  const fontsDirPath=FONTS_DIR();
+  const hasFontsDir=await fs.stat(fontsDirPath).then(s=>s.isDirectory(),()=>false);
+  const fontsDirOpt=hasFontsDir?`:fontsdir='${escapeAssFilterPath(path.resolve(fontsDirPath))}'`:'';
   async function flushText() {
     if(!text.length)return;
     const name=dir+'/text-'+serial+'.ass',next='layer'+serial++;
     await fs.writeFile(name,textTrack(text,w,h,seq.fps),'utf8');
-    filters.push('['+video+']ass=filename='+name.replace(/\\/g,'/')+'['+next+']');
+    filters.push('['+video+"]ass=filename='"+escapeAssFilterPath(name)+"'"+fontsDirOpt+'['+next+']');
     text=[];video=next;
   }
   for(const layer of seq.layers) {
     if(layer.hidden)continue;
+    if(options?.skipSubtitles && layer.kind==='subtitle')continue;
     const full=layerFrames(layer,seq.fps);
     const visStart=Math.max(rangeStart,full.start),visEnd=Math.min(rangeEnd,full.end);
     if(visEnd<=visStart)continue;

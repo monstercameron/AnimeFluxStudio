@@ -383,7 +383,11 @@ export type VideoBackendId =
   | 'kling-4.5-i2v'
   | 'kling-4.5-t2v'
   | 'kling-4.0-r2v'
-  | 'kling-4.0-flash-r2v';
+  | 'kling-4.0-flash-r2v'
+  | 'muse-video-2-v2v'
+  | 'muse-video-2-r2v'
+  | 'muse-video-2-i2v'
+  | 'muse-video-2-continue';
 
 export const KLING_DRAFT_TO_VIDEO_ENDPOINT = 'kling/v4.5-preview/draft-to-video';
 
@@ -396,6 +400,10 @@ const FAL_ENDPOINTS: Record<Exclude<VideoBackendId, 'minimax-h3-local'>, string>
   'kling-4.5-t2v': 'kling/v4.5-preview/text-to-video',
   'kling-4.0-r2v': 'kling/v4/reference-to-video',
   'kling-4.0-flash-r2v': 'kling/v4/flash/reference-to-video',
+  'muse-video-2-v2v': 'meta/muse-video-2/video-to-video',
+  'muse-video-2-r2v': 'meta/muse-video-2/reference-to-video',
+  'muse-video-2-i2v': 'meta/muse-video-2/image-to-video',
+  'muse-video-2-continue': 'meta/muse-video-2/continue-video',
 };
 
 function clampInt(value: number, min: number, max: number): number {
@@ -418,6 +426,11 @@ export function clampVideoDuration(backend: VideoBackendId, durationSec: number)
     case 'kling-4.0-r2v':
     case 'kling-4.0-flash-r2v':
       return clampInt(durationSec, 3, 30);
+    case 'muse-video-2-v2v':
+    case 'muse-video-2-r2v':
+    case 'muse-video-2-i2v':
+    case 'muse-video-2-continue':
+      return clampInt(durationSec, 4, 30);
     case 'minimax-h3-local':
       return clampInt(durationSec, 1, 60);
   }
@@ -439,6 +452,10 @@ export function normalizeVideoResolution(
     case 'kling-4.0-r2v':
       return res === '1080p' ? '1080p' : '720p';
     case 'kling-4.0-flash-r2v':
+    case 'muse-video-2-v2v':
+    case 'muse-video-2-r2v':
+    case 'muse-video-2-i2v':
+    case 'muse-video-2-continue':
       return '720p';
     default:
       return res;
@@ -455,6 +472,7 @@ export function buildFalVideoRequestBody(opts: {
   generateAudio?: boolean;
   uploadedVideos?: string[];
   uploadedImages?: string[];
+  uploadedAudio?: string[];
   startImageUrl?: string;
   endImageUrl?: string;
 }): Record<string, unknown> {
@@ -462,6 +480,7 @@ export function buildFalVideoRequestBody(opts: {
   const resolution = normalizeVideoResolution(opts.backend, opts.resolution);
   const uploadedVideos = opts.uploadedVideos ?? [];
   const uploadedImages = opts.uploadedImages ?? [];
+  const uploadedAudio = opts.uploadedAudio ?? [];
 
   switch (opts.backend) {
     case 'kling-4.5-i2v':
@@ -498,6 +517,46 @@ export function buildFalVideoRequestBody(opts: {
         duration,
         resolution: '720p',
         keep_audio: !(opts.generateAudio ?? true),
+      };
+    case 'muse-video-2-v2v':
+      return {
+        prompt: opts.prompt,
+        video_url: uploadedVideos[0],
+        ...(uploadedImages.length > 0 ? { reference_image_urls: uploadedImages.slice(0, 20) } : {}),
+        ...(uploadedAudio.length > 0 ? { reference_audio_urls: uploadedAudio.slice(0, 5) } : {}),
+        aspect_ratio: opts.aspectRatio,
+        duration,
+        generate_audio: opts.generateAudio ?? true,
+      };
+    case 'muse-video-2-r2v':
+      return {
+        prompt: opts.prompt,
+        ...(uploadedVideos.length > 0 ? { reference_video_url: uploadedVideos[0] } : {}),
+        ...(uploadedImages.length > 0 ? { reference_image_urls: uploadedImages.slice(0, 20) } : {}),
+        ...(uploadedAudio.length > 0 ? { reference_audio_urls: uploadedAudio.slice(0, 5) } : {}),
+        aspect_ratio: opts.aspectRatio,
+        duration,
+        generate_audio: opts.generateAudio ?? true,
+      };
+    case 'muse-video-2-i2v':
+      return {
+        prompt: opts.prompt,
+        image_url: opts.startImageUrl,
+        ...(uploadedImages.length > 0 ? { reference_image_urls: uploadedImages.slice(0, 20) } : {}),
+        ...(uploadedAudio.length > 0 ? { reference_audio_urls: uploadedAudio.slice(0, 5) } : {}),
+        aspect_ratio: opts.aspectRatio,
+        duration,
+        generate_audio: opts.generateAudio ?? true,
+      };
+    case 'muse-video-2-continue':
+      return {
+        prompt: opts.prompt,
+        video_url: uploadedVideos[0],
+        ...(uploadedImages.length > 0 ? { reference_image_urls: uploadedImages.slice(0, 20) } : {}),
+        ...(uploadedAudio.length > 0 ? { reference_audio_urls: uploadedAudio.slice(0, 5) } : {}),
+        aspect_ratio: opts.aspectRatio,
+        duration,
+        generate_audio: opts.generateAudio ?? true,
       };
     case 'seedance-2.0':
     case 'seedance-2.0-fast':
@@ -845,7 +904,17 @@ async function uploadFileToFalStorage(falKey: string, filePath: string): Promise
         ? 'image/webp'
         : ext === '.jpg' || ext === '.jpeg'
           ? 'image/jpeg'
-          : 'image/png';
+          : ext === '.wav'
+            ? 'audio/wav'
+            : ext === '.mp3'
+              ? 'audio/mpeg'
+              : ext === '.m4a'
+                ? 'audio/mp4'
+                : ext === '.ogg'
+                  ? 'audio/ogg'
+                  : ext === '.flac'
+                    ? 'audio/flac'
+                    : 'image/png';
 
   const initRes = await fetch('https://rest.alpha.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3', {
     method: 'POST',
@@ -913,6 +982,8 @@ async function runAnimeVideoJob(
     generateAudio?: boolean;
     extraRefImages?: Array<{ name: string; dataUrl: string }>;
     extraRefImagePaths?: string[];
+    /** Optional clean dialogue voice stem paths for Meta Muse Video 2 (max 5; never score/ambience). */
+    referenceAudioPaths?: string[];
     /** The part of the shot this pass paints, for its camera angles' backgrounds. Default: from 0 for durationSec. */
     segmentStart?: number;
     segmentEnd?: number;
@@ -922,7 +993,13 @@ async function runAnimeVideoJob(
   queue: VideoQueue
 ): Promise<VideoRenderRecord> {
   const isKling45 = opts.backend === 'kling-4.5-i2v' || opts.backend === 'kling-4.5-t2v';
-  if (!isKling45 && (!opts.guidePath || !fs.existsSync(opts.guidePath))) {
+  const isMuse2 =
+    opts.backend === 'muse-video-2-v2v' ||
+    opts.backend === 'muse-video-2-r2v' ||
+    opts.backend === 'muse-video-2-i2v' ||
+    opts.backend === 'muse-video-2-continue';
+  const guideOptional = isKling45 || opts.backend === 'muse-video-2-i2v' || opts.backend === 'muse-video-2-r2v';
+  if (!guideOptional && (!opts.guidePath || !fs.existsSync(opts.guidePath))) {
     throw new Error(`Exported screening video not found at ${opts.guidePath}. Export the screening MP4 first.`);
   }
 
@@ -930,7 +1007,11 @@ async function runAnimeVideoJob(
   const safeShot = opts.shotId.replace(/[^a-z0-9_-]+/gi, '_');
   const renderId = `render-${opts.backend}-${Date.now()}`;
   updateJob(queue.id, { refId: renderId });
-  const maxRefImages = opts.backend === 'kling-4.0-r2v' || opts.backend === 'kling-4.0-flash-r2v' ? 10 : 9;
+  const maxRefImages = isMuse2
+    ? 20
+    : opts.backend === 'kling-4.0-r2v' || opts.backend === 'kling-4.0-flash-r2v'
+      ? 10
+      : 9;
   const autoRefs = resolveShotReferenceImages(db, opts.shotId, {
     start: opts.segmentStart ?? 0,
     end: opts.segmentEnd ?? (opts.segmentStart ?? 0) + opts.durationSec,
@@ -1237,12 +1318,15 @@ async function runAnimeVideoJob(
   const isSeedance20 = opts.backend === 'seedance-2.0' || opts.backend === 'seedance-2.0-fast';
   const isKling45I2v = opts.backend === 'kling-4.5-i2v';
   const isKling45T2v = opts.backend === 'kling-4.5-t2v';
+  const isMuse2I2v = opts.backend === 'muse-video-2-i2v';
+  const isMuse2R2v = opts.backend === 'muse-video-2-r2v';
   const maxDur = isSeedance20 ? 15 : isKling45 ? 45 : 30;
   const targetDur = clampVideoDuration(opts.backend, opts.durationSec);
   const targetRes = normalizeVideoResolution(opts.backend, opts.resolution);
 
   let uploadedVideos: string[] = [];
   const uploadedImages: string[] = [];
+  const uploadedAudio: string[] = [];
   let startImageUrl: string | undefined;
   let endImageUrl: string | undefined;
 
@@ -1265,8 +1349,37 @@ async function runAnimeVideoJob(
     if (endImgPath) {
       endImageUrl = await uploadFileToFalStorage(falKey, endImgPath);
     }
+  } else if (isMuse2I2v) {
+    let startImgPath = opts.startImagePath;
+    if (!startImgPath && opts.guidePath) {
+      updateJob(queue.id, { detail: 'Extracting first frame from guide video for Muse Video 2 I2V' });
+      const extracted = await extractGuideKeyframes(opts.guidePath, shotDir, renderId, false);
+      startImgPath = extracted.startPath;
+    }
+    if (!startImgPath) {
+      throw new Error('Meta Muse Video 2 Image-to-Video requires either startImagePath or guidePath.');
+    }
+    updateJob(queue.id, { detail: 'Sending keyframe and references to fal.ai' });
+    startImageUrl = await uploadFileToFalStorage(falKey, startImgPath);
+    for (const rp of refPaths.slice(0, maxRefImages)) {
+      uploadedImages.push(await uploadFileToFalStorage(falKey, rp));
+    }
+    for (const ap of (opts.referenceAudioPaths ?? []).slice(0, 5)) {
+      uploadedAudio.push(await uploadFileToFalStorage(falKey, ap));
+    }
+  } else if (isMuse2R2v) {
+    updateJob(queue.id, { detail: 'Sending references to fal.ai Muse Video 2 R2V' });
+    if (opts.guidePath && fs.existsSync(opts.guidePath)) {
+      uploadedVideos = [await uploadFileToFalStorage(falKey, opts.guidePath)];
+    }
+    for (const rp of refPaths.slice(0, maxRefImages)) {
+      uploadedImages.push(await uploadFileToFalStorage(falKey, rp));
+    }
+    for (const ap of (opts.referenceAudioPaths ?? []).slice(0, 5)) {
+      uploadedAudio.push(await uploadFileToFalStorage(falKey, ap));
+    }
   } else {
-    // Seedance 2.0/2.5 and Kling 4.0 R2V / Flash R2V: upload guide video + optional passes + reference images
+    // Seedance 2.0/2.5, Kling 4.0 R2V / Flash R2V, and Meta Muse Video 2 V2V / Continue
     const guidePath = opts.guidePath!;
     // Trim guide video to <= maxDur seconds so fal.ai Seedance 2.0 never rejects a 30s guide on a 15s cap
     let guideToUpload = guidePath;
@@ -1290,17 +1403,24 @@ async function runAnimeVideoJob(
     updateJob(queue.id, { detail: 'Sending the guide and pictures to fal.ai' });
     try {
       uploadedVideos = [await uploadFileToFalStorage(falKey, guideToUpload)];
-      // fal refuses a request whose videos add up to more than the model's limit; the prompt names only those that fit
-      const fits = passesThatFit(
-        opts.durationSec,
-        maxDur,
-        Boolean(opts.depthPath && fs.existsSync(opts.depthPath)),
-        Boolean(opts.maskPath && fs.existsSync(opts.maskPath))
-      );
-      if (fits.depth) uploadedVideos.push(await uploadFileToFalStorage(falKey, opts.depthPath!));
-      if (fits.mask) uploadedVideos.push(await uploadFileToFalStorage(falKey, opts.maskPath!));
+      if (!isMuse2) {
+        // fal refuses a request whose videos add up to more than the model's limit; the prompt names only those that fit
+        const fits = passesThatFit(
+          opts.durationSec,
+          maxDur,
+          Boolean(opts.depthPath && fs.existsSync(opts.depthPath)),
+          Boolean(opts.maskPath && fs.existsSync(opts.maskPath))
+        );
+        if (fits.depth) uploadedVideos.push(await uploadFileToFalStorage(falKey, opts.depthPath!));
+        if (fits.mask) uploadedVideos.push(await uploadFileToFalStorage(falKey, opts.maskPath!));
+      }
       for (const rp of refPaths.slice(0, maxRefImages)) {
         uploadedImages.push(await uploadFileToFalStorage(falKey, rp));
+      }
+      if (isMuse2) {
+        for (const ap of (opts.referenceAudioPaths ?? []).slice(0, 5)) {
+          uploadedAudio.push(await uploadFileToFalStorage(falKey, ap));
+        }
       }
     } finally {
       if (trimmedTemp && fs.existsSync(trimmedTemp)) {
@@ -1318,6 +1438,7 @@ async function runAnimeVideoJob(
     generateAudio: opts.generateAudio,
     uploadedVideos,
     uploadedImages,
+    uploadedAudio,
     startImageUrl,
     endImageUrl,
   });
@@ -1768,24 +1889,27 @@ function vetCallerInputs(opts: VideoJobOpts): VideoJobOpts {
 
   const isKling45T2v = opts.backend === 'kling-4.5-t2v';
   const isKling45I2v = opts.backend === 'kling-4.5-i2v';
+  const isMuse2I2v = opts.backend === 'muse-video-2-i2v';
+  const isMuse2R2v = opts.backend === 'muse-video-2-r2v';
   let guidePath: string | undefined;
 
-  if (isKling45T2v) {
+  if (isKling45T2v || isMuse2R2v) {
     if (opts.guidePath) {
       if (!fs.existsSync(opts.guidePath)) {
         throw new Error(`Exported screening video not found at ${opts.guidePath}. Export the screening MP4 first.`);
       }
       guidePath = studioMediaPath(opts.guidePath, 'Guide video');
     }
-  } else if (isKling45I2v) {
+  } else if (isKling45I2v || isMuse2I2v) {
     if (opts.guidePath) {
       if (!fs.existsSync(opts.guidePath)) {
         throw new Error(`Exported screening video not found at ${opts.guidePath}. Export the screening MP4 first.`);
       }
       guidePath = studioMediaPath(opts.guidePath, 'Guide video');
     } else if (!startImagePath) {
+      const label = isMuse2I2v ? 'Meta Muse Video 2 Image-to-Video' : 'Kling 4.5 Image-to-Video';
       throw new Error(
-        'Kling 4.5 Image-to-Video requires either startImagePath or a guidePath (screening MP4 to extract start/end frames from).'
+        `${label} requires either startImagePath or a guidePath (screening MP4 to extract start/end frames from).`
       );
     }
   } else {
@@ -1802,8 +1926,22 @@ function vetCallerInputs(opts: VideoJobOpts): VideoJobOpts {
     const real = present(p, 'Reference image');
     return real ? [real] : [];
   });
+  const referenceAudioPaths = opts.referenceAudioPaths?.flatMap((p) => {
+    const real = present(p, 'Reference audio');
+    return real ? [real] : [];
+  });
   const comfyUrl = opts.comfyUrl ? loopbackUrl(opts.comfyUrl, 'ComfyUI address') : undefined;
-  return { ...opts, guidePath, startImagePath, endImagePath, depthPath, maskPath, extraRefImagePaths, comfyUrl };
+  return {
+    ...opts,
+    guidePath,
+    startImagePath,
+    endImagePath,
+    depthPath,
+    maskPath,
+    extraRefImagePaths,
+    referenceAudioPaths,
+    comfyUrl,
+  };
 }
 
 export async function generateAnimeVideo(db: AnimeFluxDB, opts: VideoJobOpts): Promise<VideoRenderRecord> {
@@ -1825,6 +1963,10 @@ const MODEL_NAMES: Record<VideoBackendId, string> = {
   'kling-4.5-t2v': 'Kling 4.5 Preview (T2V)',
   'kling-4.0-r2v': 'Kling 4.0 R2V',
   'kling-4.0-flash-r2v': 'Kling 4.0 Flash R2V',
+  'muse-video-2-v2v': 'Meta Muse Video 2 (V2V)',
+  'muse-video-2-r2v': 'Meta Muse Video 2 (R2V)',
+  'muse-video-2-i2v': 'Meta Muse Video 2 (I2V)',
+  'muse-video-2-continue': 'Meta Muse Video 2 (Continue)',
 };
 
 /**

@@ -16,9 +16,22 @@ import { seedanceModule } from './tools/seedance';
 import { charactersModule } from './tools/characters';
 import { audioModule } from './tools/audio';
 import { audioIntelModule } from './tools/audioIntel';
+import { audioMasteringProModule } from './tools/audioMasteringPro';
+import { transcriptModule } from './tools/transcript';
 import { videoModule } from './tools/video';
 import { videoIntelModule } from './tools/videoIntel';
 import { directorStylesModule } from './tools/directorStyles';
+import { editingStyleGuideModule } from './tools/editingStyleGuide';
+import { satsueiModule } from './tools/satsuei';
+import { renderQaGateModule } from './tools/renderQaGate';
+import { editorialMacrosModule } from './tools/editorialMacros';
+import { episodePlannerModule } from './tools/episodePlanner';
+import { typographyModule } from './tools/typography';
+import { containerTracksModule } from './tools/containerTracks';
+import { styleBibleModule } from './tools/styleBible';
+import { sceneV2vChainModule } from './tools/sceneV2vChain';
+import { masterQcGateModule } from './tools/masterQcGate';
+import { pacingModule } from './tools/pacing';
 import { klingPromptModule } from './tools/klingPrompt';
 import { visualQaModule } from './tools/visualQa';
 import { environmentModule } from './tools/environment';
@@ -27,6 +40,7 @@ import { physicsModule } from './tools/physics';
 import { posesModule } from './tools/poses';
 import { historyModule } from './tools/history';
 import { worldBibleModule } from './tools/worldBible';
+import { scriptCheckerModule } from './tools/scriptChecker';
 import { collisionModule } from './tools/collision';
 import { seriesModule } from './tools/series';
 import { galleryModule } from './tools/gallery';
@@ -59,12 +73,26 @@ const TOOL_MODULES: McpToolModule[] = [
   posesModule,
   historyModule,
   worldBibleModule,
+  scriptCheckerModule,
   seriesModule,
   audioModule,
   audioIntelModule,
+  audioMasteringProModule,
+  transcriptModule,
   videoModule,
   videoIntelModule,
   directorStylesModule,
+  editingStyleGuideModule,
+  satsueiModule,
+  renderQaGateModule,
+  editorialMacrosModule,
+  episodePlannerModule,
+  typographyModule,
+  containerTracksModule,
+  styleBibleModule,
+  sceneV2vChainModule,
+  masterQcGateModule,
+  pacingModule,
   klingPromptModule,
   visualQaModule,
   galleryModule,

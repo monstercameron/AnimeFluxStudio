@@ -69,6 +69,20 @@ function cleanAudioFx(raw?:AudioFx):AudioFx|undefined{
       if(Object.keys(rev).length)next.reverb=rev;
     }
   }
+  if(raw.denoise){
+    const strengthDb=typeof raw.denoise.strengthDb==='number' && Number.isFinite(raw.denoise.strengthDb)?clamp(Number(raw.denoise.strengthDb.toFixed(1)),0,30):undefined;
+    if((strengthDb ?? 0)>0){
+      const dn:NonNullable<AudioFx['denoise']>={strengthDb};
+      if(typeof raw.denoise.noiseFloorDb==='number' && Number.isFinite(raw.denoise.noiseFloorDb))dn.noiseFloorDb=clamp(Math.round(raw.denoise.noiseFloorDb),-80,-20);
+      if(raw.denoise.mode==='fft' || raw.denoise.mode==='nlmeans')dn.mode=raw.denoise.mode;
+      next.denoise=dn;
+    }
+  }
+  if(raw.declick)next.declick=true;
+  if(raw.declip)next.declip=true;
+  if(typeof raw.stereoWidth==='number' && Number.isFinite(raw.stereoWidth) && Math.abs(raw.stereoWidth-1)>0.005){
+    next.stereoWidth=clamp(Number(raw.stereoWidth.toFixed(2)),0,2);
+  }
   if(!hasAudioFx(next))return undefined;
   const parsed=audioFxSchema.safeParse(next);
   return parsed.success?parsed.data:undefined;
@@ -102,6 +116,11 @@ function AudioFxRack({fx,label,onChange}:{fx?:AudioFx;label:string;onChange:(fx:
   const compRatio=compActive?(fx?.compressor?.ratio ?? 4):1;
   const compMakeup=fx?.compressor?.makeupDb ?? 0;
   const deesser=fx?.deesser ?? 0;
+  const denoiseDb=fx?.denoise?.strengthDb ?? 0;
+  const denoiseMode=fx?.denoise?.mode ?? 'fft';
+  const declip=!!fx?.declip;
+  const declick=!!fx?.declick;
+  const stereoWidth=fx?.stereoWidth ?? 1;
   return <details className="cut-fx-rack" data-active={active || undefined}>
     <summary>DSP effects{active?' · active':''}</summary>
     <div className="cut-fx-grid">
@@ -199,6 +218,40 @@ function AudioFxRack({fx,label,onChange}:{fx?:AudioFx;label:string;onChange:(fx:
             key={'gate-'+(fx?.gate?.thresholdDb ?? '')} defaultValue={fx?.gate?.thresholdDb ?? ''}
             onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
             onBlur={e=>commitOptionalNumber(e.currentTarget,-90,0,fx?.gate?.thresholdDb,thresholdDb=>emit({...fx,gate:thresholdDb===undefined?undefined:{...fx?.gate,thresholdDb}}))}/>
+        </label>
+      </div>
+      <div className="cut-fx-group">
+        <h4>Restoration &amp; Stereo</h4>
+        <label className="cut-fx-field"><span>Denoise engine</span>
+          <select aria-label={label+' denoise engine'} value={denoiseMode} onChange={e=>{
+            const mode=e.target.value as 'fft'|'nlmeans';
+            if(denoiseDb>0)emit({...fx,denoise:{...fx?.denoise,mode,strengthDb:denoiseDb}});
+          }}>
+            <option value="fft">FFT Spectral (afftdn)</option>
+            <option value="nlmeans">Broadband (anlmdn)</option>
+          </select>
+        </label>
+        <label className="cut-fx-slider"><span>Noise reduction</span><output>{denoiseDb>0?`-${denoiseDb.toFixed(0)} dB`:'Off'}</output>
+          <input type="range" aria-label={label+' noise reduction dB'} min="0" max="30" step="1" value={denoiseDb} onChange={e=>{
+            const strengthDb=Number(e.target.value);
+            emit({...fx,denoise:strengthDb>0?{...fx?.denoise,mode:denoiseMode,strengthDb}:undefined});
+          }}/>
+        </label>
+        <label className="cut-fx-toggle">
+          <input type="checkbox" aria-label={label+' declip'} checked={declip}
+            onChange={e=>emit({...fx,declip:e.target.checked || undefined})}/>
+          <span>Declip peaks</span>
+        </label>
+        <label className="cut-fx-toggle">
+          <input type="checkbox" aria-label={label+' declick'} checked={declick}
+            onChange={e=>emit({...fx,declick:e.target.checked || undefined})}/>
+          <span>Declick pops</span>
+        </label>
+        <label className="cut-fx-slider"><span>Stereo width</span><output>{Math.round(stereoWidth*100)}%</output>
+          <input type="range" aria-label={label+' stereo width'} min="0" max="2" step="0.05" value={stereoWidth} onChange={e=>{
+            const v=Number(e.target.value);
+            emit({...fx,stereoWidth:Math.abs(v-1)>0.005?v:undefined});
+          }}/>
         </label>
       </div>
     </div>

@@ -12,6 +12,17 @@ export const stemNames:Record<StemRole|'mix',string>={...busNames,mix:'Full mix'
 export const reverbPresets=['room','hall','courtyard','dojo','dream','flashback'] as const;
 export type ReverbPreset=typeof reverbPresets[number];
 export const audioFxSchema=z.object({
+  denoise:z.object({
+    strengthDb:z.number().min(0).max(30).optional().describe('FFT/NLMeans noise reduction strength in dB (0–30, default 12).'),
+    noiseFloorDb:z.number().min(-80).max(-20).optional().describe('Estimated noise floor in dBFS (-80 to -20, default -50).'),
+    mode:z.enum(['fft','nlmeans']).optional().describe('Denoise algorithm: "fft" (afftdn spectral, default) or "nlmeans" (anlmdn broadband).'),
+  }).strict().optional().describe('Spectral or broadband noise reduction (runs before gate/EQ/compression).'),
+  declick:z.boolean().optional().describe('Remove impulsive clicks, pops, and edit ticks (adeclick).'),
+  declip:z.boolean().optional().describe('Repair digitally clipped waveform peaks (adeclip).'),
+  gate:z.object({
+    thresholdDb:z.number().min(-90).max(0).optional().describe('Noise gate threshold in dBFS (-90 to 0, default -45).'),
+    releaseMs:z.number().min(5).max(2000).optional().describe('Noise gate release time in ms (5–2000, default 120).'),
+  }).strict().optional().describe('Downward noise gate.'),
   eq:z.object({
     highpassHz:z.number().min(20).max(4000).optional().describe('High-pass cutoff frequency in Hz (20–4000).'),
     lowpassHz:z.number().min(400).max(22000).optional().describe('Low-pass cutoff frequency in Hz (400–22000).'),
@@ -21,6 +32,7 @@ export const audioFxSchema=z.object({
     midQ:z.number().min(0.2).max(10).optional().describe('Mid peaking band Q factor (0.2–10, default 1).'),
     highDb:z.number().min(-24).max(24).optional().describe('High-shelf gain at 6000 Hz in dB (-24 to +24).'),
   }).strict().optional().describe('Parametric and shelf EQ (highpass, lowpass, low/mid/high bands).'),
+  deesser:z.number().min(0).max(1).optional().describe('Vocal sibilance reduction intensity (0 off to 1 max).'),
   compressor:z.object({
     thresholdDb:z.number().min(-60).max(0).optional().describe('Compression threshold in dBFS (-60 to 0, default -18).'),
     ratio:z.number().min(1).max(20).optional().describe('Compression ratio (1–20, default 4).'),
@@ -28,25 +40,24 @@ export const audioFxSchema=z.object({
     releaseMs:z.number().min(5).max(2000).optional().describe('Release time in ms (5–2000, default 100).'),
     makeupDb:z.number().min(-12).max(24).optional().describe('Post-compression makeup gain in dB (-12 to +24, default 0).'),
   }).strict().optional().describe('Dynamic range compressor.'),
-  deesser:z.number().min(0).max(1).optional().describe('Vocal sibilance reduction intensity (0 off to 1 max).'),
-  gate:z.object({
-    thresholdDb:z.number().min(-90).max(0).optional().describe('Noise gate threshold in dBFS (-90 to 0, default -45).'),
-    releaseMs:z.number().min(5).max(2000).optional().describe('Noise gate release time in ms (5–2000, default 120).'),
-  }).strict().optional().describe('Downward noise gate.'),
+  stereoWidth:z.number().min(0).max(2).optional().describe('M/S stereo width (0 = mono, 1 = neutral stereo, 1.35 = cinematic wide, 2 = max).'),
   reverb:z.object({
     preset:z.enum(reverbPresets).optional().describe('Space preset: room, hall, courtyard, dojo, dream, or flashback (default room).'),
     wet:z.number().min(0).max(1).optional().describe('Reverb wet mix amount (0 off to 1 max, default 0.3).'),
     decay:z.number().min(0.1).max(6).optional().describe('Reverb tail decay time in seconds (0.1–6).'),
   }).strict().optional().describe('Space reverb with anime-ready presets (room, hall, courtyard, dojo, dream, flashback).'),
-}).strict().describe('Per-cue or per-bus audio DSP chain: gate, EQ, de-esser, compressor, and reverb.');
+}).strict().describe('Per-cue or per-bus audio DSP chain: declip, declick, denoise, gate, EQ, de-esser, compressor, stereo width, and reverb.');
 export type AudioFx=z.infer<typeof audioFxSchema>;
 export function hasAudioFx(fx?:AudioFx):boolean {
   if(!fx)return false;
+  if(fx.declip || fx.declick)return true;
+  if(fx.denoise && (fx.denoise.strengthDb ?? 12)>0)return true;
   if(fx.gate!==undefined)return true;
   if(fx.eq && (fx.eq.highpassHz!==undefined || fx.eq.lowpassHz!==undefined ||
     (fx.eq.lowDb ?? 0)!==0 || (fx.eq.midDb ?? 0)!==0 || (fx.eq.highDb ?? 0)!==0))return true;
   if((fx.deesser ?? 0)>0)return true;
   if(fx.compressor!==undefined && ((fx.compressor.ratio ?? 4)>1 || (fx.compressor.makeupDb ?? 0)!==0))return true;
+  if(fx.stereoWidth!==undefined && fx.stereoWidth!==1)return true;
   if(fx.reverb!==undefined && (fx.reverb.wet ?? 0.3)>0)return true;
   return false;
 }

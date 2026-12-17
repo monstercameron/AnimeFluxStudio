@@ -12,6 +12,7 @@ import {
 import { errorResult, jsonResult, McpToolModule, shotIdSchema } from '../registry';
 import { listBackgroundPlates, paintBackgroundPlates } from '../../server/backgroundPlates';
 import { plateCutsInRange } from '../../src/core/backgroundPlates';
+import { buildMuse2V2vPlan, repaintFrame2dCel } from '../../server/muse2Pipeline';
 
 const VIDEO_BACKEND_ENUM = z.enum([
   'seedance-2.0',
@@ -22,13 +23,17 @@ const VIDEO_BACKEND_ENUM = z.enum([
   'kling-4.5-t2v',
   'kling-4.0-r2v',
   'kling-4.0-flash-r2v',
+  'muse-video-2-v2v',
+  'muse-video-2-r2v',
+  'muse-video-2-i2v',
+  'muse-video-2-continue',
   'minimax-h3-local',
 ]);
 
 export const videoModule: McpToolModule = {
   name: 'video',
   description:
-    'Configure video defaults, inspect shot reference images, generate anime video (Kling 4.5 Preview, Kling 4.0 V2V, Seedance 2.0/2.5 on fal.ai, or local MiniMax H3), promote Kling 4.5 480p drafts to 1080p, and sync/cache remote outputs locally with full job logs',
+    'Configure video defaults, inspect shot reference images, repaint 3D pre-vis frames into 2D cel keyframe anchors ($0.01 Muse Image 2), compile zero-cost Meta Muse Video 2 V2V plans, generate anime video (Meta Muse Video 2 V2V/R2V/I2V/Continue, Kling 4.5 Preview, Kling 4.0 V2V, Seedance 2.0/2.5 on fal.ai, or local MiniMax H3), promote Kling 4.5 480p drafts to 1080p, and sync/cache remote outputs locally with full job logs',
   register(server, ctx) {
     server.registerTool(
       'configure_video_defaults',
@@ -196,9 +201,9 @@ export const videoModule: McpToolModule = {
     server.registerTool(
       'generate_anime_video',
       {
-        title: 'Generate Anime Video (Kling 4.5/4.0, Seedance 2.0/2.5 fal.ai, or MiniMax H3 Local)',
+        title: 'Generate Anime Video (Meta Muse Video 2, Kling 4.5/4.0, Seedance 2.0/2.5 fal.ai, or MiniMax H3 Local)',
         description:
-          'Generate anime video using Kling 4.5 Preview (I2V/T2V with 480p Draft Mode), Kling 4.0 R2V / Flash R2V (V2V), Seedance 2.0/2.5 (fal.ai), or local MiniMax H3 Ref2VA. guidePath/guideUrl are optional for Kling 4.5 T2V and for Kling 4.5 I2V when startImagePath is provided. Persists a _job.json log so assets can always be downloaded & cached locally.',
+          'Generate anime video using Meta Muse Video 2 (V2V $0.16/s, R2V/I2V/Continue $0.08/s), Kling 4.5 Preview (I2V/T2V with 480p Draft Mode), Kling 4.0 R2V / Flash R2V (V2V), Seedance 2.0/2.5 (fal.ai), or local MiniMax H3 Ref2VA. guidePath/guideUrl are optional for Kling 4.5 T2V, Muse Video 2 R2V, and for Kling 4.5 / Muse Video 2 I2V when startImagePath is provided. Persists a _job.json log so assets can always be downloaded & cached locally.',
         inputSchema: {
           shotId: shotIdSchema,
           backend: VIDEO_BACKEND_ENUM.optional(),
@@ -208,14 +213,14 @@ export const videoModule: McpToolModule = {
             .min(1)
             .optional()
             .describe(
-              "Path to the screening MP4 (optional for Kling 4.5 T2V, or Kling 4.5 I2V when startImagePath is provided). The file must be inside the studio's assets or exports folder."
+              "Path to the screening MP4 (optional for Kling 4.5 T2V, Muse Video 2 R2V, or I2V when startImagePath is provided). The file must be inside the studio's assets or exports folder."
             ),
           guideUrl: z.string().min(1).optional(),
           startImagePath: z
             .string()
             .min(1)
             .optional()
-            .describe("Optional start keyframe image path for Kling 4.5 I2V. The file must be inside the studio's assets or exports folder."),
+            .describe("Optional start keyframe image path for Kling 4.5 I2V or Meta Muse Video 2 I2V. The file must be inside the studio's assets or exports folder."),
           endImagePath: z
             .string()
             .min(1)
@@ -239,9 +244,14 @@ export const videoModule: McpToolModule = {
           generateAudio: z.boolean().default(true),
           extraRefImagePaths: z
             .array(z.string())
-            .max(10)
+            .max(20)
             .optional()
-            .describe("Extra reference image paths. Each file must be inside the studio's assets or exports folder."),
+            .describe("Extra reference image paths (up to 20 for Meta Muse Video 2, 10 for Kling 4.0, 9 for Seedance). Each file must be inside the studio's assets or exports folder."),
+          referenceAudioPaths: z
+            .array(z.string())
+            .max(5)
+            .optional()
+            .describe("Optional clean dialogue voice stem paths for Meta Muse Video 2 (max 5; STRICT RULE: ONLY clean character dialogue stems, NEVER musical score or ambience beds). Each file must be inside the studio's assets or exports folder."),
           falKey: z.string().optional(),
           comfyUrl: z
             .string()
@@ -283,6 +293,137 @@ export const videoModule: McpToolModule = {
         try {
           const render = await promoteVideoDraft(ctx.db, args);
           return jsonResult({ ok: true, render });
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    );
+
+    server.registerTool(
+      'repaint_frame_2d_cel',
+      {
+        title: 'Repaint 3D Pre-Vis Frame to 2D Cel Anchor (Muse Image 2, $0.01)',
+        description:
+          'Repaint a 3D pre-vis frame (or extract a frame at exact 0.1 ms timestamp from a studio guide video) into a style-locked traditional 2D hand-drawn cel anime first-frame anchor using meta/muse-image-2/edit ($0.01/img). Saves PNG under exports/muse2-anchors/ and returns exact precision metadata and cost.',
+        inputSchema: {
+          guideFramePath: z
+            .string()
+            .min(1)
+            .optional()
+            .describe("Path to a 3D guide frame PNG/JPG/WebP inside the studio's assets or exports folder."),
+          guideVideoPath: z
+            .string()
+            .min(1)
+            .optional()
+            .describe("Alternative to guideFramePath: extract a frame at `atSec` from this studio video first."),
+          atSec: z
+            .number()
+            .optional()
+            .default(0)
+            .describe('Timestamp in seconds (0.1 ms precision) when extracting from guideVideoPath. Use negative offset (e.g. -0.05) for end frame.'),
+          masterStyleKeyframePath: z
+            .string()
+            .min(1)
+            .optional()
+            .describe("Optional Episode Master Style Keyframe path inside assets/ or exports/ to lock line weight, palette, and gouache style."),
+          characterSheetPaths: z
+            .array(z.string().min(1))
+            .max(10)
+            .optional()
+            .describe("Optional locked character reference sheet paths inside assets/ or exports/."),
+          shotDescription: z.string().optional().describe('Optional scene context to preserve composition and character details.'),
+          stylePrompt: z.string().optional().describe('Optional custom 2D cel art-direction lock prompt.'),
+          aspectRatio: z.string().default('16:9'),
+          shotId: shotIdSchema.optional(),
+          outputName: z.string().optional(),
+          falKey: z.string().optional(),
+        },
+      },
+      async (args) => {
+        try {
+          const result = await repaintFrame2dCel(args);
+          return jsonResult({ ok: true, ...result });
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    );
+
+    server.registerTool(
+      'build_muse2_v2v_plan',
+      {
+        title: 'Build Style-Locked Meta Muse Video 2 V2V Plan (Zero-Cost Dry Run)',
+        description:
+          'Compile and validate a complete style-locked Meta Muse Video 2 V2V payload & prompt plan BEFORE spending money. Enforces the permanent studio voices-only V2V rule (strictly rejects musical score & ambience/SFX beds, caps at 5 clean dialogue stems), orders @Image1 Episode Master Style Keyframe + @Image2 2D Cel First-Frame Anchor + @Image3 prev_end.png chaining + character/environment refs (max 20), clamps duration to 4..30s, computes exact USD cost ($0.16/s V2V + $0.01 repaint), and returns precision metadata with frameDurationMs.',
+        inputSchema: {
+          shotId: shotIdSchema.optional().describe('Optional shot ID; if audioTracks or character/env refs are omitted, hydrates from SQLite.'),
+          backend: z
+            .enum(['muse-video-2-v2v', 'muse-video-2-r2v', 'muse-video-2-i2v', 'muse-video-2-continue'])
+            .default('muse-video-2-v2v'),
+          guideVideoPath: z.string().min(1).describe('Path or URL to the 3D pre-vis guide video (@Video1).'),
+          masterStyleKeyframePath: z.string().min(1).optional().describe('Episode Master Style Keyframe (locked as @Image1).'),
+          firstFrameAnchorPath: z.string().min(1).optional().describe('2D Cel First-Frame Anchor repainted via Muse Image 2 ($0.01) (locked as @Image2).'),
+          prevEndFramePath: z.string().min(1).optional().describe('Previous shot end frame (prev_end.png) for seamless chaining (@Image3).'),
+          characterSheetPaths: z.array(z.string().min(1)).max(20).optional(),
+          environmentRefPaths: z.array(z.string().min(1)).max(20).optional(),
+          audioTracks: z
+            .array(
+              z.object({
+                id: z.string().optional(),
+                kind: z.string(),
+                characterId: z.string().nullable().optional(),
+                label: z.string().optional(),
+                filePath: z.string().optional(),
+                audioUrl: z.string().optional(),
+                startTime: z.number().optional(),
+                durationSec: z.number().optional(),
+              })
+            )
+            .optional()
+            .describe('Shot audio tracks; strictly filtered to ONLY kind === "dialogue" (max 5). Music and SFX are automatically excluded.'),
+          shotDescription: z.string().min(3),
+          beats: z
+            .array(
+              z.object({
+                startSec: z.number(),
+                endSec: z.number(),
+                action: z.string(),
+                dialogue: z.string().optional(),
+                speaker: z.string().optional(),
+              })
+            )
+            .optional(),
+          artDirection: z.string().optional(),
+          durationSec: z.number().min(1).max(60),
+          aspectRatio: z.string().default('16:9'),
+          fps: z.number().min(1).max(120).default(24),
+          repaintFirstFrame: z.boolean().default(true),
+          retries: z.number().int().min(0).max(10).default(0),
+        },
+        annotations: { readOnlyHint: true },
+      },
+      async (args) => {
+        try {
+          const audioTracks =
+            args.audioTracks !== undefined
+              ? args.audioTracks
+              : args.shotId
+                ? ctx.db.listAudioTracks(args.shotId)
+                : [];
+          let characterSheetPaths = args.characterSheetPaths;
+          let environmentRefPaths = args.environmentRefPaths;
+          if (args.shotId && characterSheetPaths === undefined && environmentRefPaths === undefined) {
+            const shotRefs = resolveShotReferenceImages(ctx.db, args.shotId);
+            characterSheetPaths = shotRefs.filter((r) => r.kind === 'character').map((r) => r.filePath);
+            environmentRefPaths = shotRefs.filter((r) => r.kind !== 'character').map((r) => r.filePath);
+          }
+          const plan = buildMuse2V2vPlan({
+            ...args,
+            audioTracks,
+            characterSheetPaths,
+            environmentRefPaths,
+          });
+          return jsonResult({ ok: true, ...plan });
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }

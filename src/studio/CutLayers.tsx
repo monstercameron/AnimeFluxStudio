@@ -1,6 +1,7 @@
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Eye,EyeOff,Play,Plus} from 'lucide-react';
-import {anchors,clipName,layerContent,timecode,type CutLayer,type LayerContent} from '../core/sequence';
+import {anchors,clipName,layerContent,textAnimations,timecode,type CutLayer,type LayerContent,type TextAnimation} from '../core/sequence';
+import {trpc} from '../core/sqliteClient';
 import {captionDocument,importCaptions,type CaptionImportMode} from '../core/captions';
 
 function setLayerHidden(layer:CutLayer,hidden:boolean):CutLayer {
@@ -97,15 +98,46 @@ function LayerForm({layer,images,frame,fps,total,save,cancel}:{layer?:CutLayer;i
   const [end,setEnd]=useState(String(layer?.end ?? Math.min(total,startFrame+2*fps)/fps));
   const [text,setText]=useState(layer && (layer.kind==='title' || layer.kind==='subtitle')?layer.text:'');
   const [image,setImage]=useState(layer && (layer.kind==='image' || layer.kind==='video')?layer.path:images[0] ?? '');
+  const isText=layer?.kind==='title' || layer?.kind==='subtitle';
   const [anchor,setAnchor]=useState<LayerContent['anchor']>(layer?.anchor);
+  const [fontFamily,setFontFamily]=useState(isText?(layer.fontFamily ?? ''):'');
+  const [color,setColor]=useState(isText?(layer.color ?? '#f5f2eb'):'#f5f2eb');
+  const [letterSpacing,setLetterSpacing]=useState(isText && layer.letterSpacing!==undefined?String(layer.letterSpacing):'');
+  const [boxOpacity,setBoxOpacity]=useState(isText && layer.boxOpacity!==undefined?String(layer.boxOpacity):'');
+  const [animation,setAnimation]=useState<TextAnimation>(isText?(layer.animation ?? 'fade'):'fade');
+  const [installedFonts,setInstalledFonts]=useState<string[]>([]);
+  const [fontInstallBusy,setFontInstallBusy]=useState(false);
   const [linked,setLinked]=useState(!!(layer?.kind==='subtitle' && layer.cueId));
   const [error,setError]=useState('');
+  useEffect(()=>{
+    let active=true;
+    trpc.listInstalledFonts.query().then(rows=>{if(active)setInstalledFonts(rows.map(r=>r.family));}).catch(()=>{});
+    return ()=>{active=false;};
+  },[]);
+  async function installNamedFont() {
+    const clean=fontFamily.trim();
+    if(!clean)return;
+    setFontInstallBusy(true);setError('');
+    try {
+      const res=await trpc.installGoogleFont.mutate({family:clean});
+      setFontFamily(res.installed.family);
+      setInstalledFonts(prev=>prev.includes(res.installed.family)?prev:[...prev,res.installed.family].sort());
+    }catch(e){setError(e instanceof Error?e.message:'Could not install Google Font.');}
+    finally{setFontInstallBusy(false);}
+  }
   function submit(e:React.FormEvent) {
     e.preventDefault();
     const base={start:Number(start),end:Number(end),anchor,fadeIn:layer?.fadeIn,fadeOut:layer?.fadeOut,...(layer?.hidden?{hidden:true}:{})};
+    const sp=letterSpacing.trim()===''?undefined:Number(letterSpacing);
+    const bo=boxOpacity.trim()===''?undefined:Number(boxOpacity);
     const value=kind==='image'?{...(layer?.kind==='image'?{scale:layer.scale,opacity:layer.opacity,blend:layer.blend}:{}),...base,kind,path:image}:
       kind==='video'?{...(layer?.kind==='video'?{scale:layer.scale,opacity:layer.opacity,blend:layer.blend,sourceStart:layer.sourceStart,loop:layer.loop}:{}),...base,kind,path:image}:
-      {...(layer && (layer.kind==='title' || layer.kind==='subtitle')?{size:layer.size,color:layer.color}:{}),...base,kind,text,
+      {...(isText?{size:layer.size,bold:layer.bold,italic:layer.italic,outlineColor:layer.outlineColor,outlineWidth:layer.outlineWidth,shadowDepth:layer.shadowDepth,boxColor:layer.boxColor}:{}),
+        ...base,kind,text,color,
+        ...(fontFamily.trim()?{fontFamily:fontFamily.trim()}:{}),
+        ...(sp!==undefined && Number.isFinite(sp)?{letterSpacing:sp}:{}),
+        ...(bo!==undefined && Number.isFinite(bo)?{boxOpacity:bo}:{}),
+        ...(animation && animation!=='fade'?{animation}:{}),
         ...(linked && kind==='subtitle' && layer?.kind==='subtitle'?{cueId:layer.cueId}:{})};
     const result=layerContent.safeParse(value);
     if(!result.success){setError(result.error.issues[0].message);return;}
@@ -119,7 +151,17 @@ function LayerForm({layer,images,frame,fps,total,save,cancel}:{layer?:CutLayer;i
       {!images.length && <option value="">No images in Gallery</option>}
       {(image && !images.includes(image)?[image,...images]:images).map(p=><option key={p} value={p}>{p}</option>)}</select></label>:
       kind==='video'?<label>Video path<input required value={image} onChange={e=>setImage(e.target.value)} placeholder="assets/edit-media/..."/></label>:
-      <label>On-screen text<textarea disabled={linked} required rows={2} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/></label>}
+      <>
+        <label>On-screen text<textarea disabled={linked} required rows={2} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/></label>
+        <label>Font family (Google Fonts)<input list="studio-installed-fonts" value={fontFamily} onChange={e=>setFontFamily(e.target.value)} placeholder="Shippori Mincho, Chakra Petch…"/>
+          <datalist id="studio-installed-fonts">{installedFonts.map(f=><option key={f} value={f}/>)}</datalist></label>
+        <button className="btn" type="button" disabled={fontInstallBusy || !fontFamily.trim()} onClick={()=>void installNamedFont()}>{fontInstallBusy?'Installing…':'Install from Google Fonts'}</button>
+        <label>Color<input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label>
+        <label>Motion<select value={animation} onChange={e=>setAnimation(e.target.value as TextAnimation)}>
+          {textAnimations.map(a=><option key={a} value={a}>{a.replace('_',' ')}</option>)}</select></label>
+        <label>Tracking (px)<input type="number" step="0.5" min="-10" max="60" value={letterSpacing} onChange={e=>setLetterSpacing(e.target.value)} placeholder="0"/></label>
+        <label>Box opacity (0–1)<input type="number" step="0.05" min="0" max="1" value={boxOpacity} onChange={e=>setBoxOpacity(e.target.value)} placeholder="0"/></label>
+      </>}
     <label>Start (seconds)<input disabled={linked} required type="number" step="any" min="0" value={start} onChange={e=>setStart(e.target.value)}/></label>
     <label>End (seconds)<input disabled={linked} required type="number" step="any" min="0" value={end} onChange={e=>setEnd(e.target.value)}/></label>
     <label>Position<select value={anchor ?? ''} onChange={e=>setAnchor(e.target.value as typeof anchor || undefined)}>

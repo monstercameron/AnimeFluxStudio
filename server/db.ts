@@ -29,6 +29,9 @@ import { initScenes } from './scenes';
 import { maybePeriodicBackup } from './backups';
 import { initStoryTables } from './story';
 import { initWorldBible, seedStarterEntries } from './worldBible';
+import { initWorldBibleRag } from './worldBibleRag';
+import { initTranscriptTables } from './transcript';
+import { initStyleBibleTables } from './styleBible';
 import { currentSeriesId, initSeries, inList, insertSeries, listSeries, scopeOf, seriesWithoutShot, splitDemoSeries, useSeriesDb, type SeriesRecord } from './series';
 import { createBlankShot } from '../src/core/blankShot';
 import { createLogger } from './logger';
@@ -228,6 +231,9 @@ export class AnimeFluxDB {
     initSceneTables(this.db);
     initStoryTables(this.db);
     initWorldBible(this.db);
+    initWorldBibleRag(this.db);
+    initTranscriptTables(this.db);
+    initStyleBibleTables(this.db);
     initSeries(this.db);
     useSeriesDb(this.db);
     this.history = new ShotHistory(

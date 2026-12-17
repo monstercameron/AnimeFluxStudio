@@ -22,6 +22,7 @@ import {
 import { pinnedShotId, pinProcessShot } from '../../server/series';
 import { createLogger } from '../../server/logger';
 import { describePlace, nextStage } from '../../src/core/scenes';
+import { compactShotEditingGuidance, editingShotIntentSchema } from '../../server/editingStyleGuide';
 import { errorResult, jsonResult, type McpToolModule } from '../registry';
 
 const log = createLogger('mcp-scenes');
@@ -51,6 +52,7 @@ export const scenesModule: McpToolModule = {
   description: 'Episode board, scenes, script lines, voicing the script and placing shots in scenes',
   register(server, { db }) {
     const raw = db.raw;
+    const readOnly = { readOnlyHint: true, idempotentHint: true };
 
     server.registerTool(
       'get_episode_board',
@@ -58,6 +60,7 @@ export const scenesModule: McpToolModule = {
         title: 'Get Episode Board',
         description:
           'START HERE. The production board of the series this connection works in: every episode of the story with its scenes in order, scenes not placed in an episode yet, and shots that are in no scene. Each scene shows its shots and where it stands on the six stages the studio follows: script, voice, blocking, sound, video, cut. Stages are worked out from what exists, never ticked by hand, and `nextStage` names the first unfinished one. The flow is: story (plotlines and episodes) → scenes and script (create_scene, write_scene_script) → voice (voice_scene_lines) → blocking (poses, cameras and cuts on the stage, with the shot tools) → sound → video → cut (the video editor). The person watches the Scenes tab, which updates as you work.',
+        annotations: readOnly,
       },
       async () =>
         guarded(() => {
@@ -79,6 +82,7 @@ export const scenesModule: McpToolModule = {
         description:
           'One scene in full: its title, summary and location, its script lines in order (each with kind, speaker, words, direction, shot, and whether it has a voiced take that is `voiceStale` because the words changed since), its shots in order, and its status on the six stages with a short note for each.',
         inputSchema: { sceneId: z.string().min(1).describe('Scene id from get_episode_board') },
+        annotations: readOnly,
       },
       async ({ sceneId }) =>
         guarded(() => {
@@ -92,20 +96,27 @@ export const scenesModule: McpToolModule = {
       {
         title: 'Create Scene',
         description:
-          'Add a scene to an episode (episode ids are in get_episode_board and the story tools), placed last unless `position` is given. Leave `episodeId` out to keep it unplaced for now. It comes with one blank shot ready for blocking. Next: write its script with write_scene_script or add_script_line.',
+          'Add a scene to an episode (episode ids are in get_episode_board and the story tools), placed last unless `position` is given. Leave `episodeId` out to keep it unplaced for now. It comes with one blank shot ready for blocking and returns tailored human-audience `editingGuidance` (1–5 optimal strategies). Next: write its script with write_scene_script or add_script_line.',
         inputSchema: {
-          title: z.string().min(1),
+          title: z.string().min(1).describe('Scene title'),
           episodeId: z.string().nullable().optional().describe('The episode it belongs to; omit or null for none yet'),
           summary: z.string().optional().describe('What happens, in a sentence or two'),
           location: z.string().optional().describe('Where it happens, in words (may name a world bible place)'),
           position: z.number().int().min(0).optional().describe('0-based place in the episode; default last'),
+          intent: editingShotIntentSchema.optional().describe('Optional editing intent to tailor the returned editing strategies.'),
         },
       },
-      async (input) =>
+      async ({ intent, ...input }) =>
         guarded(() => {
           const scene = createScene(db, input);
           log.info('scene.created', { sceneId: scene.id, episodeId: scene.episodeId });
-          return jsonResult(scene);
+          const editingGuidance = compactShotEditingGuidance({
+            intent,
+            title: scene.title,
+            description: [scene.summary, scene.location].filter(Boolean).join(' — '),
+            maxStrategies: 4,
+          });
+          return jsonResult({ ...scene, editingGuidance });
         })
     );
 
@@ -235,15 +246,30 @@ export const scenesModule: McpToolModule = {
       {
         title: 'Add Shot To Scene',
         description:
-          'Add a new blank shot at the end of a scene (or at `position`). Blocking happens in the shot: use the shot tools on the returned id, or set_working_shot first so they default to it.',
+          'Add a new blank shot at the end of a scene (or at `position`). Automatically returns tailored human-audience `editingGuidance` (1–5 optimal editing & shot-design strategies inferred from the shot and scene context). Blocking happens in the shot: use the shot tools on the returned id, or set_working_shot first so they default to it.',
         inputSchema: {
-          sceneId: z.string().min(1),
-          title: z.string().min(1).optional(),
+          sceneId: z.string().min(1).describe('Scene id from get_episode_board'),
+          title: z.string().min(1).optional().describe('Human-readable shot title'),
           duration: z.number().positive().optional().describe('Seconds. fit_shot_to_dialogue can set it from the voice later'),
-          position: z.number().int().min(0).optional(),
+          position: z.number().int().min(0).optional().describe('0-based shot index in the scene; default last'),
+          intent: editingShotIntentSchema.optional().describe('Optional editing intent (e.g. "action_fight", "dialogue_drama", "emotional_climax") to tailor editingGuidance.'),
         },
       },
-      async ({ sceneId, ...input }) => guarded(() => jsonResult(addShotToScene(db, sceneId, input)))
+      async ({ sceneId, intent, ...input }) =>
+        guarded(() => {
+          const sceneBefore = getScene(raw, sceneId);
+          const added = addShotToScene(db, sceneId, input);
+          const hasDialogue = sceneBefore.lines.some((l) => l.kind === 'dialogue');
+          const editingGuidance = compactShotEditingGuidance({
+            intent,
+            title: input.title ?? sceneBefore.title,
+            description: [sceneBefore.summary, sceneBefore.location].filter(Boolean).join(' — '),
+            durationSec: input.duration,
+            hasDialogue,
+            maxStrategies: 4,
+          });
+          return jsonResult({ ...added, editingGuidance });
+        })
     );
 
     server.registerTool(
@@ -309,7 +335,8 @@ export const scenesModule: McpToolModule = {
         title: 'Get Shot Place',
         description:
           'Where a shot sits in the story: its scene, episode, and their numbers ("Episode 1, scene 2, shot 1"). `place` is null for an unknown shot.',
-        inputSchema: { shotId: z.string().min(1) },
+        inputSchema: { shotId: z.string().min(1).describe('Shot id from list_shots or get_episode_board') },
+        annotations: readOnly,
       },
       async ({ shotId }) =>
         guarded(() => {

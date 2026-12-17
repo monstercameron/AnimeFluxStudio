@@ -2,7 +2,8 @@ import {mediaUrl} from './demoBase';
 import {z} from 'zod';
 import {adjustmentFields} from './outputControls';
 import {audioCuesSchema,busesSchema,duckingSchema,samples,sampleRate,trimCue} from './sequenceAudio';
-import {deliverySchema,encoderMode,masteringSchema} from './delivery';
+import {deliverySchema,encoderMode,masteringSchema,subtitleModeSchema} from './delivery';
+import {pacingProfileSchema} from './pacingSchema';
 
 export const formats={'16:9':[1280,720],'9:16':[720,1280],'1:1':[720,720],'4:3':[960,720]} as const;
 export const effects={none:'Original',cel:'Cel shading',ink:'Ink outlines',impact:'Impact flash'} as const;
@@ -27,8 +28,23 @@ const layerBase=z.object({
   fadeOut:z.number().nonnegative().max(10).optional().describe('Optional fade-out duration in seconds.'),
   hidden:z.boolean().optional().describe('When true, layer is hidden from preview and export without deleting it.'),
 });
-const textFields={text:z.string().trim().min(1).max(4000),color:z.string().regex(/^#[a-f\d]{6}$/i).optional(),
-  size:z.number().min(.02).max(.18).optional().describe('Font size as a fraction of the canvas height.')};
+export const textAnimations=['none','fade','blur_in','slide_up','tracking_expand','impact_slam'] as const;
+export type TextAnimation=typeof textAnimations[number];
+const textFields={
+  text:z.string().trim().min(1).max(4000),
+  color:z.string().regex(/^#[a-f\d]{6}$/i).optional().describe('Primary fill hex color (#rrggbb).'),
+  size:z.number().min(.02).max(.18).optional().describe('Font size as a fraction of the canvas height.'),
+  fontFamily:z.string().trim().min(1).max(120).optional().describe('Font family name (any installed Google Font in assets/fonts/ or system font, e.g. "Shippori Mincho", "Chakra Petch", "Cinzel").'),
+  bold:z.boolean().optional().describe('Override bold weight (defaults true for titles, false for subtitles).'),
+  italic:z.boolean().optional().describe('Enable italic slant.'),
+  letterSpacing:z.number().min(-10).max(60).optional().describe('Letter tracking in pixels (ASS \\fsp).'),
+  outlineColor:z.string().regex(/^#[a-f\d]{6}$/i).optional().describe('Stroke/outline hex color (#rrggbb, default #101010).'),
+  outlineWidth:z.number().min(0).max(16).optional().describe('Stroke/outline thickness in pixels.'),
+  shadowDepth:z.number().min(0).max(16).optional().describe('Drop shadow offset in pixels.'),
+  boxColor:z.string().regex(/^#[a-f\d]{6}$/i).optional().describe('Optional backing box hex color (#rrggbb).'),
+  boxOpacity:z.number().min(0).max(1).optional().describe('Optional translucent backing box opacity (0..1); enables lower-third / chyron plate when > 0.'),
+  animation:z.enum(textAnimations).optional().describe('Optional entrance motion preset: none, fade, blur_in, slide_up, tracking_expand, or impact_slam.'),
+};
 const subtitleLayer=layerBase.extend({kind:z.literal('subtitle'),cueId:z.string().uuid().optional(),...textFields}).strict();
 const titleLayer=layerBase.extend({kind:z.literal('title'),...textFields}).strict();
 const imageLayer=layerBase.extend({kind:z.literal('image'),path:z.string().min(1),scale:z.number().min(.02).max(1).optional(),
@@ -94,7 +110,12 @@ export const sequenceSchema=z.object({
   deliveryPreset:deliverySchema.optional().describe('Output codec and upload settings. All presets use the MP4 container.'),
   mastering:masteringSchema.nullable().optional().describe('Optional full-program delivery loudness target, true-peak ceiling and loudness range. Null disables mastering.'),
   resolution:z.literal(outputResolutions).optional().describe('Output short edge in pixels, default 720.'),
-  channelMode:z.enum(['stereo','mono']).optional().describe('Output channel layout. Default stereo preserves the left and right channels.'),
+  channelMode:z.enum(['stereo','mono','surround_5_1']).optional().describe('Output channel layout: "stereo" (default 2.0), "mono" (1.0), or "surround_5_1" (theatrical 6-channel 5.1 surround).'),
+  subtitleMode:subtitleModeSchema.optional().describe('How subtitle layers export: "burn" (baked into video, default), "soft" (native toggleable MP4 mov_text track), or "both".'),
+  subtitleLanguage:z.string().trim().min(2).max(3).optional().describe('ISO 639-2/B 3-letter language code for native MP4 subtitle track (default "eng").'),
+  embedChapters:z.boolean().optional().describe('Embed timeline markers as native MP4 chapter markers via FFMETADATA1 (default true when markers exist).'),
+  emitSidecarSrt:z.boolean().optional().describe('Write a matching sidecar .srt subtitle file alongside the exported MP4 (default false).'),
+  pacingProfile:pacingProfileSchema.nullable().optional().describe('Optional persistent pacing profile & ruleset tracked live in the editor and surfaced to MCP editors.'),
   name:z.string().trim().max(120),ratio:z.enum(['16:9','9:16','1:1','4:3']),
   fps:frameRateSchema,fit:z.enum(['fit','fill']),clips:z.array(clipSchema),
   markers:z.array(markerSchema).refine(items=>new Set(items.map(m=>m.id)).size===items.length,'Duplicate marker ID').default([]),

@@ -102,6 +102,18 @@ import {availableTakes,cueFromTake,swapDialogueTake,recordingInput,importVoiceRe
 import {audioWindow,analyzeAudio} from './audioAnalysis';
 import {audioPeaksInput,beatDetectInput,detectAudioBeats,detectAudioSilences,extractAudioPeaks,silenceDetectInput} from './audioIntelligence';
 import {analyzeVideoScopes,detectVideoCuts,extractVideoFilmstrip,videoCutsInput,videoFilmstripInput,videoScopesInput} from './videoScopes';
+import {auditSequenceWithCachedTranscripts,getTranscriptsForPaths,sttProviderSchema,transcribeMedia,transcribeMediaInput,transcribeSequenceMedia} from './transcript';
+import {applySatsueiLookToSequence,listSatsueiLookPresets,matchSequenceShotGrades,satsueiLookPresetIdSchema} from './satsueiGrading';
+import {auditV2vTake,auditV2vTakeInput} from './renderQaGate';
+import {episodePlanInput,planEpisodeBudgetAndPacing} from './episodePlanner';
+import {installGoogleFont,installGoogleFontInput,listInstalledFonts,searchGoogleFonts,searchGoogleFontsInput} from './fonts';
+import {createTitleCard,createTitleCardInput} from './titleCards';
+import {exportSequenceSrt,exportSequenceSrtInput,inspectContainerTracks,inspectContainerTracksInput,muxContainerTracks,muxContainerTracksInput} from './containerTracks';
+import {generateLocationPlateInput,generateLocationPlateMuse2,generateMasterStyleKeyframe,generateMasterStyleKeyframeInput,getStyleBible,setStyleBible,setStyleBibleInput} from './styleBible';
+import {runSceneV2vChain,runSceneV2vChainInput} from './sceneV2vChain';
+import {preflightEpisodeMaster,preflightEpisodeMasterInput} from './masterQcGate';
+import {analyzeSavedSequencePacing,analyzeSequencePacingInput,analyzeVideoFilePacing,listPacingPresets} from './pacing';
+import {cleanAudioAsset,cleanAudioAssetInput,layerSfxDesign,layerSfxDesignInput,masterAudioStereoOrSurround,masterAudioStereoOrSurroundInput} from './audioMasteringPro';
 import {detachClipSound} from './detachSound';
 import {variationInput,createSoundVariation} from './soundVariation';
 import {placeholderInput,createPlaceholder,replacePictureInput,replacePicture} from './picturePlaceholder';
@@ -338,6 +350,53 @@ export const appRouter = t.router({
   analyzeVideoScopes:t.procedure.input(videoScopesInput).query(({input})=>analyzeVideoScopes(input)),
   detectVideoCuts:t.procedure.input(videoCutsInput).query(({input})=>detectVideoCuts(input)),
   extractVideoFilmstrip:t.procedure.input(videoFilmstripInput).query(({input})=>extractVideoFilmstrip(input)),
+  getMediaTranscripts:t.procedure.input(z.object({paths:z.array(z.string()).max(300)})).query(({ctx,input})=>getTranscriptsForPaths(ctx.db.raw,input.paths)),
+  transcribeMedia:t.procedure.input(transcribeMediaInput).mutation(({ctx,input})=>transcribeMedia(ctx.db.raw,input)),
+  transcribeSequence:t.procedure.input(z.object({
+    sequence:sequenceSchema,
+    provider:sttProviderSchema.optional(),
+    language:z.string().trim().min(2).max(16).optional(),
+    keyterms:z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+    force:z.boolean().optional(),
+    padSec:z.number().min(0).max(2).optional(),
+  })).mutation(({ctx,input:{sequence,...opts}})=>transcribeSequenceMedia(ctx.db.raw,sequence,opts)),
+  auditSequenceDialogue:t.procedure.input(z.object({sequence:sequenceSchema,padSec:z.number().min(0).max(2).optional()})).mutation(({ctx,input})=>auditSequenceWithCachedTranscripts(ctx.db.raw,input.sequence,input.padSec)),
+  listSatsueiLooks:t.procedure.query(()=>listSatsueiLookPresets()),
+  applySatsueiLook:t.procedure.input(z.object({
+    sequence:sequenceSchema,
+    lookPresetId:satsueiLookPresetIdSchema.optional(),
+    target:z.enum(['master','clips']).default('master'),
+    clipIds:z.array(z.string().uuid()).optional(),
+    bloom:z.number().min(0).max(1).optional(),
+    celSharpen:z.number().min(0).max(1).optional(),
+    grain:z.number().min(0).max(1).optional(),
+    vignette:z.number().min(0).max(1).optional(),
+  })).mutation(({input:{sequence,...opts}})=>applySatsueiLookToSequence(sequence,opts)),
+  matchSequenceShotGrades:t.procedure.input(z.object({
+    sequence:sequenceSchema,
+    referenceClipId:z.string().uuid().optional(),
+    lookPresetId:satsueiLookPresetIdSchema.optional(),
+    clipIds:z.array(z.string().uuid()).optional(),
+    applyOpticalFinish:z.boolean().optional(),
+    dryRun:z.boolean().optional(),
+  })).mutation(({input:{sequence,...opts}})=>matchSequenceShotGrades(sequence,opts)),
+  auditV2vTake:t.procedure.input(auditV2vTakeInput).mutation(({ctx,input})=>auditV2vTake(ctx.db.raw,input)),
+  planEpisodeBudgetAndPacing:t.procedure.input(episodePlanInput).query(({ctx,input})=>planEpisodeBudgetAndPacing(ctx.db.raw,input)),
+  searchGoogleFonts:t.procedure.input(searchGoogleFontsInput).query(({input})=>searchGoogleFonts(input)),
+  installGoogleFont:t.procedure.input(installGoogleFontInput).mutation(({input})=>installGoogleFont(input)),
+  listInstalledFonts:t.procedure.query(()=>listInstalledFonts()),
+  createTitleCard:t.procedure.input(createTitleCardInput).mutation(({ctx,input})=>createTitleCard(ctx.db.raw,input)),
+  inspectContainerTracks:t.procedure.input(inspectContainerTracksInput).query(({input})=>inspectContainerTracks(input)),
+  exportSequenceSrt:t.procedure.input(exportSequenceSrtInput).mutation(({ctx,input})=>exportSequenceSrt(ctx.db.raw,input)),
+  muxContainerTracks:t.procedure.input(muxContainerTracksInput).mutation(({ctx,input})=>muxContainerTracks(ctx.db.raw,input)),
+  getStyleBible:t.procedure.input(z.object({episodeId:z.string().optional()}).optional()).query(({ctx,input})=>getStyleBible(ctx.db.raw,input?.episodeId)),
+  setStyleBible:t.procedure.input(setStyleBibleInput).mutation(({ctx,input})=>setStyleBible(ctx.db.raw,input)),
+  generateMasterStyleKeyframe:t.procedure.input(generateMasterStyleKeyframeInput).mutation(({ctx,input})=>generateMasterStyleKeyframe(ctx.db.raw,input)),
+  generateLocationPlateMuse2:t.procedure.input(generateLocationPlateInput).mutation(({ctx,input})=>generateLocationPlateMuse2(ctx.db.raw,input)),
+  runSceneV2vChain:t.procedure.input(runSceneV2vChainInput).mutation(({ctx,input})=>runSceneV2vChain(ctx.db,input)),
+  preflightEpisodeMaster:t.procedure.input(preflightEpisodeMasterInput).query(({ctx,input})=>preflightEpisodeMaster(ctx.db.raw,input)),
+  listPacingPresets:t.procedure.query(()=>listPacingPresets()),
+  analyzeSequencePacing:t.procedure.input(analyzeSequencePacingInput).query(async ({ctx,input})=>input.path?await analyzeVideoFilePacing(input):await analyzeSavedSequencePacing(ctx.db.raw,input)),
   audioPeaks:t.procedure.input(audioPeaksInput).query(({input})=>extractAudioPeaks(input)),
   detectAudioSilences:t.procedure.input(silenceDetectInput).query(({input})=>detectAudioSilences(input)),
   detectAudioBeats:t.procedure.input(beatDetectInput).query(({input})=>detectAudioBeats(input)),
@@ -1615,6 +1674,18 @@ export const appRouter = t.router({
         });
       }
     }),
+
+  cleanAudioAsset: t.procedure
+    .input(cleanAudioAssetInput)
+    .mutation(async ({ input }) => cleanAudioAsset(input)),
+
+  layerSfxDesign: t.procedure
+    .input(layerSfxDesignInput)
+    .mutation(async ({ ctx, input }) => layerSfxDesign(ctx.db.raw, input)),
+
+  masterAudioStereoOrSurround: t.procedure
+    .input(masterAudioStereoOrSurroundInput)
+    .mutation(async ({ ctx, input }) => masterAudioStereoOrSurround(ctx.db.raw, input)),
 });
 
 export type AppRouter = typeof appRouter;

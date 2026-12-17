@@ -33,6 +33,8 @@ import {variationInput,createSoundVariation} from '../../server/soundVariation';
 import {importCaptions} from '../../src/core/captions';
 import {itemKinds,matchingItems,timelineIndex} from '../../src/core/timelineIndex';
 import {noteSchema,reviewAreas} from '../../src/core/sequence';
+import {analyzeSequencePacing} from '../../src/core/pacing';
+import {auditSequenceWithCachedTranscripts,getTranscriptsForPaths} from '../../server/transcript';
 import {makeReviewNote,reviseReviewNote,reviewNotes} from '../../src/core/reviewNotes';
 import {createPlaceholder,placeholderInput,replacePicture} from '../../server/picturePlaceholder';
 import {episodeReviewPath} from '../../src/core/reviewLink';
@@ -536,7 +538,15 @@ export const sequenceModule:McpToolModule={
         const saved=loadCut(db.raw,target);
         if(saved.revision!==revision)throw Error('Stale revision. Read the current episode overview before reapplying edits.');
         const aliases=await edit(saved.sequence,operations,db),next=saveCut(db.raw,revision,saved.sequence,target);
-        return result(compact?{cutId:target ?? null,revision:next.revision,aliases,operationsApplied:operations.length}:
+        const dialogueCutWarnings=compact
+          ? auditSequenceWithCachedTranscripts(db.raw,saved.sequence).audit.items
+              .filter(it=>it.status==='clipped')
+              .flatMap(it=>it.violations.filter(v=>v.severity==='clipped').map(v=>({clipId:it.id,label:it.label,edge:v.edge,clippedWords:v.word,clippedMs:v.clippedMs,recommendedEdge:v.recommendedEdge,message:v.message})))
+          : [];
+        const pacingReminder=compact && saved.sequence.pacingProfile
+          ? analyzeSequencePacing(saved.sequence,{transcriptsByPath:getTranscriptsForPaths(db.raw,saved.sequence.clips.map(c=>c.path))}).modelReminder
+          : undefined;
+        return result(compact?{cutId:target ?? null,revision:next.revision,aliases,operationsApplied:operations.length,...(dialogueCutWarnings.length?{dialogueCutWarnings}:{}),...(pacingReminder?{pacingReminder}:{})}:
           {...snapshot(seriesId,next.revision,saved.sequence),aliases});
       });
     };

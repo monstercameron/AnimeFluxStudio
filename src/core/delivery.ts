@@ -5,6 +5,11 @@ export type Delivery=z.infer<typeof deliverySchema>;
 export const deliveryNames:Record<Delivery,string>={
   mp4_h264:'MP4 · H.264',youtube_sdr:'YouTube · SDR upload',mp4_av1:'MP4 · AV1',mp4_hevc:'MP4 · HEVC (H.265)',mp4_evc:'MP4 · MPEG-5 EVC',
 };
+export const subtitleModeSchema=z.enum(['burn','soft','both']);
+export type SubtitleMode=z.infer<typeof subtitleModeSchema>;
+export const subtitleModeNames:Record<SubtitleMode,string>={
+  burn:'Burned-in subtitles',soft:'Native MP4 soft subtitles (toggleable)',both:'Burned-in + native MP4 soft subtitles',
+};
 export const encoderMode=z.enum(['auto','nvenc','cpu']);
 export const masteringSchema=z.object({targetLufs:z.number().min(-70).max(-5),ceilingDbtp:z.number().min(-9).max(0),
   rangeLu:z.number().min(1).max(50).default(11)}).strict();

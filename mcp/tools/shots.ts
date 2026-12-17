@@ -12,6 +12,7 @@ import { placeOfShot } from '../../server/scenes';
 import { describePlace } from '../../src/core/scenes';
 import { getPresetPose } from '../../src/core/poses';
 import { createSamuraiDuelShot } from '../../src/core/samuraiDuel';
+import { compactShotEditingGuidance, editingShotIntentSchema } from '../../server/editingStyleGuide';
 import type { ShotState } from '../../src/core/types';
 import {
   aspectRatioSchema,
@@ -30,12 +31,15 @@ export const shotsModule: McpToolModule = {
   name: 'shots',
   description: 'Shot lifecycle, global settings, and SQLite database statistics',
   register(server, ctx) {
+    const readOnly = { readOnlyHint: true, idempotentHint: true };
+
     server.registerTool(
       'get_db_stats',
       {
         title: 'Get Database Stats',
         description:
           'Return normalized SQLite row counts (shots, actors, keyframes, boneRows, cameraCuts, fxMacros) and database path.',
+        annotations: readOnly,
       },
       async () => jsonResult(ctx.db.getStats())
     );
@@ -46,6 +50,7 @@ export const shotsModule: McpToolModule = {
         title: 'List Shots',
         description:
           'List the shots of the series this connection works in, most recently updated first. Each shot has its `place` in the story (episode, scene and shot numbers, null if it is in no scene yet). `workingShotId` is the shot pinned with set_working_shot, if any; `defaultShotId` is the shot the shot tools use when given no shotId.',
+        annotations: readOnly,
       },
       async () =>
         jsonResult({
@@ -71,15 +76,28 @@ export const shotsModule: McpToolModule = {
             .default(true)
             .describe('Include full 13-bone rotation maps on each keyframe (set false for compact summary)'),
         },
+        annotations: readOnly,
       },
       async ({ shotId, includeBones }) => {
         const shot = ctx.db.loadShot(shotId);
-        if (!shot) return errorResult(`Shot "${shotId}" not found.`);
+        if (!shot) {
+          const available = ctx.db.listShots().slice(0, 8).map((s) => s.id).join(', ');
+          return errorResult(`Shot "${shotId}" not found. Call list_shots to browse IDs.${available ? ` Recent shots: ${available}` : ''}`);
+        }
         const updatedAt = ctx.db.getShotUpdatedAt(shotId);
+        const units = {
+          time: 'seconds',
+          frameDurationMs: Number((1000 / Math.max(1, shot.fps)).toFixed(4)),
+          position: 'meters [x, y, z] (Y-up world space)',
+          boneRotations: 'degrees [rx, ry, rz] (Euler XYZ)',
+          cameraFov: '35mm equivalent mm',
+          cameraDutch: 'degrees',
+        };
         if (!includeBones) {
           return jsonResult({
             id: shotId,
             updatedAt,
+            units,
             ...shot,
             actors: shot.actors.map((a) => ({
               character: a.character,
@@ -93,7 +111,7 @@ export const shotsModule: McpToolModule = {
             })),
           });
         }
-        return jsonResult({ id: shotId, updatedAt, ...shot });
+        return jsonResult({ id: shotId, updatedAt, units, ...shot });
       }
     );
 
@@ -102,7 +120,7 @@ export const shotsModule: McpToolModule = {
       {
         title: 'Create Shot',
         description:
-          'Create and persist a new shot in SQLite either from a blank stage or cloned from the 60s Samurai Duel template.',
+          'Create and persist a new shot in SQLite either from a blank stage or cloned from the 60s Samurai Duel template. Automatically returns tailored human-audience `editingGuidance` (1–5 optimal editing & shot-design strategies) so you can design cameras, pacing, and blocking for the audience from frame 1.',
         inputSchema: {
           shotId: z.string().min(1).describe('Unique ID for the new shot'),
           title: z.string().min(1).describe('Human-readable shot title'),
@@ -110,12 +128,15 @@ export const shotsModule: McpToolModule = {
             .enum(['blank', 'samurai_duel'])
             .default('blank')
             .describe('Starting template: "blank" (single actor neutral pose) or "samurai_duel" (full 60s 2-samurai fight)'),
-          duration: z.number().positive().optional(),
-          fps: z.number().int().min(6).max(60).optional(),
+          intent: editingShotIntentSchema
+            .optional()
+            .describe('Optional editing intent (e.g. "action_fight", "dialogue_drama", "suspense_thriller", "emotional_climax") to tailor the returned editing strategies; auto-inferred from title when omitted.'),
+          duration: z.number().positive().optional().describe('Shot length in seconds (default 12 for blank, 60 for samurai_duel)'),
+          fps: z.number().int().min(6).max(60).optional().describe('Playback frame rate (default 15 for blank, 24 for production)'),
           cadence: cadenceSchema.optional(),
           aspectRatio: aspectRatioSchema.optional(),
-          environmentName: z.string().min(1).optional(),
-          stylePrompt: z.string().min(1).optional(),
+          environmentName: z.string().min(1).optional().describe('Descriptive setting name for lighting & prompts'),
+          stylePrompt: z.string().min(1).optional().describe('Visual art-direction style prompt'),
           environmentPresetId: z
             .string()
             .min(1)
@@ -218,12 +239,21 @@ export const shotsModule: McpToolModule = {
         if (args.stylePrompt !== undefined) shot.stylePrompt = args.stylePrompt;
 
         ctx.db.saveShot(args.shotId, shot);
+        const editingGuidance = compactShotEditingGuidance({
+          intent: args.intent ?? (args.template === 'samurai_duel' ? 'action_fight' : undefined),
+          title: shot.title,
+          description: shot.environmentName,
+          durationSec: shot.duration,
+          actorCount: shot.actors.length,
+          maxStrategies: 4,
+        });
         return jsonResult({
           ok: true,
           shotId: args.shotId,
           title: shot.title,
           updatedAt: ctx.db.getShotUpdatedAt(args.shotId),
           stats: ctx.db.getStats(),
+          editingGuidance,
         });
       }
     );

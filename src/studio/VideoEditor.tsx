@@ -6,6 +6,9 @@ import {Workspace} from './Workspace';
 import './videoEditor.css';
 import {CutAudioScopes} from './CutAudioScopes';
 import {CutVideoScopes} from './CutVideoScopes';
+import {CutTranscript} from './CutTranscript';
+import {CutPacingTracker} from './CutPacingTracker';
+import {auditSequenceDialogueCuts,checkEdgeAgainstTranscript,type MediaTranscript} from '../core/transcript';
 import {ReviewVideo} from './ReviewVideo';
 import {rippleDelete} from '../core/rippleEdit';
 import {CutLayers} from './CutLayers';
@@ -15,7 +18,7 @@ import {TimelineMonitor,type Transport} from './TimelineMonitor';
 import {OutputControls} from './OutputControls';
 import {outputDimensions,outputResolutions,frameRateSchema,rateLabel} from '../core/sequence';
 import {syncDialogueCaptions} from '../core/sequence';
-import {deliverySchema,deliveryNames,type Delivery} from '../core/delivery';
+import {deliverySchema,deliveryNames,subtitleModeNames,subtitleModeSchema,type Delivery,type SubtitleMode} from '../core/delivery';
 import {TimelineOverview} from './TimelineOverview';
 import {TimelineSearch} from './TimelineSearch';
 import {CutReviewNotes} from './CutReviewNotes';
@@ -65,6 +68,7 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
   const [cursor,setCursor]=useState(0);
   const [busy,setBusy]=useState('');
   const [error,setError]=useState('');
+  const [transcripts,setTranscripts]=useState<Record<string,MediaTranscript>>({});
   const [output,setOutput]=useState<{url:string;name:string;preview:boolean;linked:boolean;startFrame:number;frames:number;fps:number|null;ratio:string|null}|null>(null);
   const [stem,setStem]=useState<StemRole|'mix'>('mix');
   const submitted=useRef<{jobId:string;sequence:Sequence}>();
@@ -96,6 +100,39 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
   const activeMarker=markers.find(m=>m.id===markerId) ?? markers[0];
   const live=total>0 && !output && !sourceOnly;
   const canMark=total>0 && (output?output.linked:!!(clip || live));
+  const transcriptPathKey=useMemo(()=>{
+    const set=new Set<string>();
+    for(const c of seq.clips)set.add(c.path);
+    for(const cue of seq.audioCues)if(cue.role==='dialogue')set.add(cue.path);
+    return Array.from(set).sort().join('\n');
+  },[seq.clips,seq.audioCues]);
+  useEffect(()=>{
+    if(!transcriptPathKey){setTranscripts({});return;}
+    let active=true;
+    trpc.getMediaTranscripts.query({paths:transcriptPathKey.split('\n')})
+      .then(map=>{if(active)setTranscripts(map);})
+      .catch(e=>log.warn('transcript.load.failed',undefined,e));
+    return ()=>{active=false;};
+  },[transcriptPathKey]);
+  const dialogueAudit=useMemo(()=>auditSequenceDialogueCuts(seq,transcripts),[seq,transcripts]);
+  const clipAuditById=useMemo(()=>new Map(dialogueAudit.items.filter(it=>it.targetKind==='clip').map(it=>[it.id,it])),[dialogueAudit]);
+  async function transcribeOne(mediaPath:string,force=false) {
+    setBusy('Transcribing speech (STT)…');setError('');
+    try{
+      const res=await trpc.transcribeMedia.mutate({path:mediaPath,force});
+      setTranscripts(prev=>({...prev,[res.transcript.path]:res.transcript}));
+    }catch(e){setError(message(e));}
+    finally{setBusy('');}
+  }
+  async function transcribeAllClips(force=false) {
+    setBusy('Transcribing sequence dialogue (STT)…');setError('');
+    try{
+      const res=await trpc.transcribeSequence.mutate({sequence:seq,force});
+      setTranscripts(prev=>({...prev,...res.transcripts}));
+      if(res.errors.length)setError(`Transcribed with ${res.errors.length} error(s): ${res.errors[0].error}`);
+    }catch(e){setError(message(e));}
+    finally{setBusy('');}
+  }
   function showTimeline(frame:number,playing=false,until?:number) {
     player.current?.pause();pendingSeek.current=null;setOutput(null);setSourceOnly(false);
     setTransport({frame,playing,until});
@@ -479,7 +516,11 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
           <label>Video encoder<select value={seq.encoder ?? 'auto'} onChange={e=>change({...seq,encoder:e.target.value as Sequence['encoder']})}>
             <option value="auto">Automatic</option><option value="nvenc" disabled={seq.deliveryPreset==='mp4_evc'}>NVIDIA NVENC</option><option value="cpu">CPU</option></select></label>
           <label>Audio output<select value={seq.channelMode ?? 'stereo'} onChange={e=>change({...seq,channelMode:e.target.value as Sequence['channelMode']})}>
-            <option value="stereo">Stereo</option><option value="mono">Mono mixdown</option></select></label>
+            <option value="stereo">Stereo (2.0)</option><option value="surround_5_1">5.1 Surround (6ch)</option><option value="mono">Mono mixdown</option></select></label>
+          <label>Subtitles in MP4<select value={seq.subtitleMode ?? 'burn'} onChange={e=>change({...seq,subtitleMode:e.target.value as SubtitleMode})}>
+            {subtitleModeSchema.options.map(mode=><option key={mode} value={mode}>{subtitleModeNames[mode]}</option>)}</select></label>
+          <label className="cut-check"><input type="checkbox" checked={seq.embedChapters!==false} onChange={e=>change({...seq,embedChapters:e.target.checked})}/> Embed marker chapters in MP4</label>
+          <label className="cut-check"><input type="checkbox" checked={!!seq.emitSidecarSrt} onChange={e=>change({...seq,emitSidecarSrt:e.target.checked})}/> Also save sidecar .srt file</label>
           <OutputControls scope="Master" values={seq} change={patch=>change({...seq,...patch})}/>
           <details><summary>Audio delivery</summary><label>WAV tracks<select value={stem} onChange={e=>setStem(e.target.value as typeof stem)}>
             <option value="mix">Full mix</option>{stemRoles.map(r=><option key={r} value={r}>{stemNames[r]}</option>)}
@@ -526,14 +567,21 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
         </div>
         {total>0 && <label className="cut-scrub">Sequence playhead<input aria-label="Sequence playhead" type="range" min="0" max={total-1} step="1" value={Math.min(total-1,sequenceFrame)} onChange={e=>seekSequence(Number(e.target.value))}/><span>{time(sequenceFrame/seq.fps)}</span></label>}
         {total>0 && <TimelineOverview seq={seq} total={total} frame={sequenceFrame} snap={snap} seek={frame=>showTimeline(frame)}
+          speechSpans={dialogueAudit.timelineSpans}
           pick={id=>setFocusCue({id})} move={(id,frame,role)=>{
             change({...seq,audioCues:seq.audioCues.map(c=>c.id===id?{...c,role,at:frame/seq.fps}:c)});setFocusCue({id});showTimeline(frame);
           }}/>}
         <div className={'cut-strip mode-'+tool+(insertAt===0 && !total?' drop-empty':'')} onDrop={drop}
           onDragOver={e=>{if(!locked && accepts(e.dataTransfer)){e.preventDefault();e.dataTransfer.dropEffect=e.dataTransfer.types.includes(clipType)?'move':'copy';setInsertAt(dropPosition(e));}}}
           onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setInsertAt(null);}}>
-          {seq.clips.map((c,i)=><button key={c.id} data-cut-index={i}
-            className={'cut-block'+(insertAt===i?' insert-before':'')+(insertAt===seq.clips.length && i===insertAt-1?' insert-after':'')}
+          {seq.clips.map((c,i)=>{
+            const cAudit=clipAuditById.get(c.id);
+            const dragWarn=edgeDrag?.id===c.id?checkEdgeAgainstTranscript(c,edgeDrag.edge,edgeDrag.value,transcripts[c.path]):null;
+            const cutHead=cAudit?.headClipped || (dragWarn?.edge==='start' && dragWarn.severity==='clipped');
+            const cutTail=cAudit?.tailClipped || (dragWarn?.edge==='end' && dragWarn.severity==='clipped');
+            const clipSpan=Math.max(0.01,c.end-c.start);
+            return <button key={c.id} data-cut-index={i}
+            className={'cut-block'+(insertAt===i?' insert-before':'')+(insertAt===seq.clips.length && i===insertAt-1?' insert-after':'')+(cutHead?' cut-speech-head':'')+(cutTail?' cut-speech-tail':'')+(cAudit?.status==='clipped'?' has-cut-dialogue':cAudit?.status==='tight'?' has-tight-dialogue':'')}
             aria-pressed={c.id===selected} draggable={tool==='select' && !locked} style={{flexGrow:Math.max(1,frames[i]/seq.fps)}}
             onDragStart={e=>{e.dataTransfer.setData(clipType,c.id);e.dataTransfer.effectAllowed='move';selectClip(c);}} onDragEnd={()=>setInsertAt(null)}
             onPointerDown={e=>{if(tool!=='trim' || e.button!==0)return;
@@ -546,10 +594,20 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
               if(value!==c[edgeDrag.edge])trim(edgeDrag.edge,value);setEdgeDrag(null);}}
             onClick={e=>{if(tool==='razor' && e.detail)splitAt(c,snappedOffset(i,Math.round(fraction(e.clientX,e.currentTarget.getBoundingClientRect())*frames[i])));
               else if(tool!=='trim' || !e.detail)selectClip(c);}}>
-            <small>{String(i+1).padStart(2,'0')} · {time(frames[i]/seq.fps)}</small><strong>{c.label ?? clipName(c.path)}</strong>
-            <span>{edgeDrag?.id===c.id?(edgeDrag.edge==='start'?'In ':'Out ')+time(edgeDrag.value):[effects[c.effect],c.twos?'On twos':'',c.transition?transitionNames[c.transition.kind]:''].filter(Boolean).join(' · ')}</span>
+            <small>{String(i+1).padStart(2,'0')} · {time(frames[i]/seq.fps)}{cAudit?.status==='clipped' && <em className="cut-block-stt-badge">⚠ CUT LINE</em>}{cAudit?.status==='tight' && <em className="cut-block-stt-badge warn">⚠ TIGHT</em>}</small><strong>{c.label ?? clipName(c.path)}</strong>
+            <span>{edgeDrag?.id===c.id
+              ?(dragWarn?`⚠ ${dragWarn.severity==='clipped'?'CUTS':'Tight'} "${dragWarn.word}" (${time(edgeDrag.value)})`:(edgeDrag.edge==='start'?'In ':'Out ')+time(edgeDrag.value))
+              :[effects[c.effect],c.twos?'On twos':'',c.transition?transitionNames[c.transition.kind]:''].filter(Boolean).join(' · ')}</span>
+            {cAudit && cAudit.words.length>0 && <div className="cut-block-speech-bar" aria-hidden="true">
+              {cAudit.words.filter(w=>w.end>c.start && w.start<c.end).map((w,wi)=>{
+                const left=Math.max(0,Math.min(100,100*(Math.max(c.start,w.start)-c.start)/clipSpan));
+                const width=Math.max(1.2,Math.min(100-left,100*(Math.min(c.end,w.end)-Math.max(c.start,w.start))/clipSpan));
+                return <b key={wi} className={'speech-w state-'+w.state} style={{left:left+'%',width:width+'%'}}/>;
+              })}
+            </div>}
             {markers.filter(m=>m.frame>=firstFrame(i) && m.frame<firstFrame(i)+frames[i]).map(m=><i key={m.id} className="cut-marker-pin" title={m.label} style={{left:(100*(m.frame-firstFrame(i))/frames[i])+'%'}}/>)}
-            {blade?.id===c.id && <i className="cut-blade" style={{left:(100*blade.frame/frames[i])+'%'}}/>}</button>)}
+            {blade?.id===c.id && <i className="cut-blade" style={{left:(100*blade.frame/frames[i])+'%'}}/>}</button>;
+          })}
           {!total && <p>Drop videos here from the media bin or a folder.</p>}</div>
         {activeMarker && <div className="cut-marker-editor">
           <label>Timeline markers<select aria-label="Timeline markers" value={activeMarker.id} onChange={e=>{
@@ -601,6 +659,30 @@ function EpisodeEditor({cutId}:{cutId?:string}) {
         </div>
       </section>}
       <CutLayers layers={seq.layers} images={images} fps={seq.fps} total={total} frame={sequenceFrame} change={layers=>change({...seq,layers})} review={reviewRange}/>
+      {seq.clips.length>0 && <CutPacingTracker
+        seq={seq}
+        cutId={cutId}
+        sequenceSec={sequenceFrame/seq.fps}
+        transcripts={transcripts}
+        busy={locked}
+        change={change}
+        seekTimeline={sec=>seekSequence(Math.min(Math.max(0,total-1),Math.round(sec*seq.fps)))}
+      />}
+      {seq.clips.length>0 && <CutTranscript
+        seq={seq}
+        selectedClip={clip}
+        cursor={cursor}
+        sequenceSec={sequenceFrame/seq.fps}
+        transcripts={transcripts}
+        audit={dialogueAudit}
+        busy={locked}
+        transcribeClip={transcribeOne}
+        transcribeAll={transcribeAllClips}
+        seekClip={seek}
+        seekTimeline={sec=>seekSequence(Math.min(Math.max(0,total-1),Math.round(sec*seq.fps)))}
+        change={change}
+        selectClip={id=>{const hit=seq.clips.find(c=>c.id===id);if(hit)selectClip(hit);}}
+      />}
       <CutSound seq={seq} episodeId={cuts.find(c=>c.cutId===(cutId ?? null))?.episodeId} paths={audioPaths} frame={sequenceFrame} focusCue={focusCue} change={change} review={reviewRange} run={run} reload={reloadBin} report={setError}/>
       {live?<CutAudioScopes sequence={seq} path="episode mix" start={0} end={total/seq.fps} cursor={sequenceFrame/seq.fps} muted={false}
         seek={t=>seekSequence(Math.round(t*seq.fps))} mark={t=>addMarker(Math.round(t*seq.fps))}
