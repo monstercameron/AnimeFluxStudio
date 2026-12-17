@@ -1,8 +1,8 @@
 # AnimeFlux Studio
 
-AnimeFlux Studio is a local studio for making anime episodes with AI video models. You pose 3D dummy rigs and block shots, set the camera cuts, cast voices and record dialogue, generate character sheets and backgrounds, and the studio compiles each shot into a Seedance prompt with its reference pictures and a guide video. Finished takes go into a built-in editor where the episode is cut, scored, mixed and mastered.
+AnimeFlux Studio is a local studio for making anime episodes with AI video models. You write stories and scripts in a SQLite-backed Writers' room with RAG-checked world-bible continuity, cast voices and turnaround sheets, pose 17-bone 3D rigs on a Three.js stage, lock a 2D cel art style with an Episode Style Bible, and generate style-consistent takes across **Meta Muse Video 2**, **Kling 4.5 Preview**, **Kling 4.0**, **Seedance 2.0 / 2.5**, or local **MiniMax H3**. Finished takes go into a broadcast-grade built-in editor with STT dialogue cut protection, an in-editor pacing tracker, *Satsuei* anime photography, Google Fonts title cards, native MP4 chapters & soft subtitles, audio noise reduction, multi-stem SFX layering, and Stereo / 5.1 Surround mastering.
 
-It is for people who want to plan an episode shot by shot before they pay for generation, and for developers who want an AI agent to direct an episode through the same database the page uses.
+It is for creators who want to direct an episode shot by shot before paying for generation, and for developers who want an AI agent to direct, inspect, cut, and master an entire episode through the same SQLite database via **249 MCP tools**.
 
 ![The Screening page: two rigs blocked on a 3D stage, with the timeline and camera cuts below](docs/images/screening.png)
 
@@ -30,73 +30,85 @@ npm run demo:preview
 
 ## How it works
 
-1. Write the story. Episodes, scenes and the script live in the Writers' room and on the Scenes page.
-2. Cast the characters. Each character gets a sheet, a portrait and a voice on the Cast and Voices pages.
-3. Speak the dialogue. Each line is generated with the character's voice, or recorded and imported as a take.
-4. Block the shots. Pose the rigs and set the camera cuts for each shot on the Screening page.
-5. Add sound. Sound effects and music are generated or imported on the Sound page.
-6. Read the shot list. The Shot list page shows the whole story as the requests the video model would be sent: each shot's passes, prompts, reference pictures and estimated cost at 480p, 720p and 1080p, with a total. Each pass plays the takes already made of it and the guide they were painted over, and the passes with no finished take are gathered at the top as the clips still needed. It sends nothing, so you can review the spend before any of it happens.
-7. Generate the takes. The studio writes the Seedance prompt, chooses the reference pictures and exports a guide video for each shot. The take is then generated on fal.ai, or on this computer with MiniMax H3.
-8. Cut the episode. The Video editor assembles the takes, mixes the stems, masters the loudness and encodes the file.
+1. **Write & verify the story.** Episodes, scenes, cast profiles, timelines, world bible entries, and scripts live natively in SQLite (`Writers' room` & `Scenes`). Run hybrid RAG continuity checks (`script_checker`) so scripts never break world-bible canon.
+2. **Plan pacing, directing & budget.** Pick from 20 curated filmmaker/director styles, review the 1–5 human-audience editing strategies auto-surfaced for every shot, and generate an act-by-act shot list & USD budget plan before spending a cent.
+3. **Cast characters & record voices.** Generate turnaround sheets, concept views, and cropped portraits; cast voices via ElevenLabs, local Drama 3, Windows voices, or local OpenAI-compatible TTS, or record/import voice takes directly.
+4. **Block shots in 3D.** Pose 17-bone anime rigs with IK, foot planting, collision resolution, camera cuts, weather, and stage props on the `Screening` page; verify silhouettes and framing with layer-visibility toggles and multi-frame contact sheets.
+5. **Lock 2D style & generate V2V takes.** Pin an Episode Master Style Keyframe (`@Image1`), repaint shot first frames into locked 2D cel anime with `$0.01` Muse Image 2, and generate sequential chained takes on **Meta Muse Video 2**, **Kling 4.5 Preview**, **Kling 4.0**, **Seedance 2.0 / 2.5**, or local **MiniMax H3** — sending **voices + 3D pre-vis + locked visual refs + shot description only** (never full score) and verifying every take through the automated Post-V2V Render QA Gate.
+6. **Cut, grade & pace the episode.** Edit inside the `Video editor` with STT word-synced dialogue cut protection, the live Cinemetrics **Pacing Tracker & Tension Curve**, one-call J/L-cut & sakuga hit-stop macros, auto shot-to-shot grade matching, *Satsuei* photography (`bloom`, `celSharpen`, `grain`, `vignette`), and Google Fonts title cards / ASS overlays.
+7. **Restore, design SFX & master in Stereo or 5.1.** Denoise/declip/declick stems, layer multi-stem cinema SFX with synthesized sub-bass impacts, mix across 4 buses with ducking and pan/gain automation, embed native MP4 `mov_text` soft subtitles and chapter markers, pass the Broadcast Master QC Preflight Gate, and export in Stereo (2.0) or discrete 4-bus Theatrical 5.1 Surround.
 
 ```mermaid
 flowchart LR
-  A["Writers' room: story and episodes"] --> B["Cast: characters, sheets and portraits"]
-  B --> C["Scenes: script and stages"]
-  C --> D["Voices: dialogue takes"]
-  D --> E["Screening: block shots in 3D"]
-  E --> F["Sound: effects and music"]
-  F --> G["Seedance prompt and guide video"]
-  G --> H["Take generated by fal.ai or MiniMax H3"]
-  H --> I["Video editor: cut, mix, master, encode"]
-  I --> J["Finished episode"]
+  A["Writers' room & World Bible RAG"] --> B["Cast, sheets & voices"]
+  B --> C["Screening: 17-bone 3D blocking"]
+  C --> D["Style Bible & $0.01 2D cel anchor"]
+  D --> E["V2V: Muse 2 / Kling 4.5 / Seedance / H3"]
+  E --> F["Post-V2V Render QA Gate"]
+  F --> G["Video editor: STT cut guard, Pacing, Satsuei & Titles"]
+  G --> H["4-bus Audio: Denoise, SFX layering & Stereo/5.1 Master"]
+  H --> I["Broadcast QC Preflight & MP4 + Chapters + Soft Subs"]
 ```
 
 ## Features
 
-Staging and animation
+### Writers' room, directing & continuity
 
-- Writers' room, scenes and script: story, episodes, timeline, story graph and world bible, with each scene's progress through script, voice, blocking, sound, video and cut.
-- Riggable 3D dummies built on Three.js, with forward and inverse kinematics and five proportion presets (shonen, seinen, shojo, chibi, child).
-- Keyframes with easing (linear, ease in, ease in and out, snap out, overshoot, hold), and a stepped playback mode for anime timing on 1s, 2s and 3s.
-- Camera presets and camera cuts within a shot, with background plates for the camera cuts that need one.
-- Collision between characters, blades, props and the ground, in detect or resolve mode.
-- Stage props, weather and time of day, and physics events such as debris, projectiles, dropped props and shockwaves.
-- Undo and redo for each shot, with a revision history and whole-database backups.
+- **Native SQLite Writers' room:** Episodes, scenes, timeline events, story graph, plotlines, world bible, and per-scene stage tracking (`script`, `voice`, `blocking`, `sound`, `video`, `cut`).
+- **World Bible Hybrid RAG & Codex Script Checker:** BM25 + semantic retrieval (`search_world_bible_rag`) and automated script continuity verification (`script_checker`) against World Bible canon.
+- **22-Minute Episode Shot-List & Budget Planner:** `plan_episode_budget_and_pacing` maps episodes into classic anime act structure with exact frame counts, editing strategies, and itemized USD estimates before spending.
+- **Top 20 Director Styles Library:** Curated cinematography, blocking, lighting, color-grade, and acoustic recipes from 20 iconic live-action & anime directors (`list_director_styles`, `get_director_style`, `blend_director_styles`).
+- **Human-Audience Editing Style Guide:** Codifies Walter Murch's Rule of Six, anime *Ma*, three-beat escalation, J/L-cuts, eye-trace, and sakuga hit-stop — automatically returning 1–5 tailored strategies when creating shots or scenes.
 
-Characters, voices and sound
+### 3D staging, 17-bone sakuga rigging & visual QA
 
-- Cast: character profiles, a roster, turnaround sheets and concept views, and a portrait for each character.
-- Voices assigned per character from four sources: ElevenLabs, Windows built-in voices, a local Drama 3 install, and a local OpenAI-compatible speech server.
-- ElevenLabs voice design and voice cloning from samples.
-- Recording dialogue takes in the browser and importing recorded takes.
-- Sound effects and music from ElevenLabs or from Stable Audio 3 running locally.
-- Sound variations made with FFmpeg: pitch, filters and trims.
+- **17-bone Three.js anime rigs:** Full articulation including clavicles, wrists, and ankles, analytical 2-bone IK, grounded foot-planting, fallen floor-contact support, and five proportion presets (`shonen`, `seinen`, `shojo`, `chibi`, `child`).
+- **Anime timing & physics:** Keyframe easing (`linear`, `ease in`, `ease in/out`, `snap out`, `overshoot`, `hold`), stepped playback on 1s/2s/3s, collision detect/resolve across actors/blades/props/ground, stage props (`katana`, `bokken`, `bo_staff`, etc.), weather, time of day, debris, projectiles, and shockwaves.
+- **3D layer visibility & visual QA:** Toggle actors, weapons, individual props, ground, sky, or grid (`set_shot_layer_visibility`) for clean inspection; extract full-res frames, multi-frame contact sheets, side-by-side guide-vs-take comparisons, and continuity checks.
+- **Safety & versioning:** Per-shot undo/redo revision history and automatic SQLite database backups before destructive actions.
 
-Prompt compiling for Seedance
+### Characters, voices & sound generation
 
-- The compiler writes the scene, continuity and per-cut staging into one Seedance prompt, with @Image numbers that match the pictures sent with it.
-- A shot longer than the model's limit is split into passes of at most 15 or 30 seconds, depending on the Seedance tier.
-- Reference pictures: the sheet of each character in the shot, one environment background, and up to nine references in total.
-- The guide video is the screening export, with guide, flat, depth and mask passes available.
-- Four Seedance tiers through fal.ai (2.0, 2.0 fast, 2.5 and 2.5 flash), and MiniMax H3 running on this computer.
-- A cost estimate for each video before it is made, and the cost of each render kept in the gallery.
+- **Cast studio:** Character profiles, roster, turnaround sheets, pre-sheet concept views, and verified face-cropped portraits.
+- **Multi-provider dialogue voices:** ElevenLabs (including voice design & sample cloning), local Drama 3, Windows built-in voices, local OpenAI-compatible TTS (e.g. Kokoro), plus in-browser recording and take swapping.
+- **SFX & score synthesis:** ElevenLabs Sound Effects / Music and local Stable Audio 3, plus FFmpeg sound variations (pitch, filters, trims).
 
-Editor and mastering
+### Multi-model AI video generation & style-locking pipeline
 
-- Clips with trims and splits, colour and gain controls, the cel, ink and impact effects, and cross dissolve, wipe and fade transitions.
-- Subtitle, title and image layers, markers, and captions imported from a file.
-- A mix with stems and buses, dialogue ducking under music, and gain points on each sound cue.
-- Mastering to a loudness target and a true-peak ceiling, measured and applied with FFmpeg.
-- Delivery presets for MP4 with H.264, HEVC, AV1 or MPEG-5 EVC, and a YouTube SDR preset. NVIDIA NVENC is used when it is available, otherwise the CPU encoder.
-- Preflight checks before a render, a dialogue balance review, and episode packages that can be exported and imported.
+- **Meta Muse Video 2 (`video-to-video`, `reference-to-video`, `image-to-video`, `continue-video`) & Muse Image 2 (`$0.01/img`):** Full style-locked V2V workflow with 2D cel first-frame repaint (`repaint_frame_2d_cel`), style-locked location plates (`generate_location_plate_muse2`), and voice-cloned lip-synced dialogue.
+- **Episode Master Style Bible & Sequential V2V Runner:** Persist an `@Image1` Master Style Keyframe per series/episode (`set_episode_style_bible`, `generate_master_style_keyframe`) and run sequential `prev_end.png`-chained scene generation with durable checkpoints, auto QA retries, and hard USD budget ceilings (`run_scene_v2v_chain`).
+- **Strict Voices-Only V2V Input Enforcement:** `filterV2vVoiceStems` ensures only clean character dialogue stems, 3D pre-vis video, locked visual refs, and shot descriptions enter V2V — keeping full score and continuous ambience cleanly in 4-bus post.
+- **Kling 4.5 Preview, Kling 4.0 R2V, Seedance 2.0/2.5 & local MiniMax H3:** Draft-mode 480p workflow (`$0.049/s`) with 14-day `draft_id` promotion to 1080p (`promote_video_draft`), timed-beat Kling 4.5 prompt builder & linter, multi-pass Seedance prompt compiler with `@Image` indexing and depth/matte guide passes, local MiniMax H3 (`sd-cli` / ComfyUI), and upfront per-shot cost tracking.
+- **Post-V2V Render QA Gate (`audit_v2v_take`):** Verifies lossless 16 kHz PCM STT script fidelity, Sobel/IRE style drift against the Master Style Keyframe, dead freeze tails, black spans, and EBU R128 loudness before accepting any generated take.
 
-Agent control through MCP
+### Video editor, STT cut guard, pacing & *Satsuei* finishing
 
-- More than 180 tools in an MCP server (`mcp/`) cover shots, cast, keyframes, cameras, environments, scenes, voices, sound, video, the episode editor, the gallery, the render queue, logs and series.
-- An agent can run a whole episode: create scenes, write the script, voice the lines, block the shots and cut the result.
-- Changes an agent makes to a shot are written to that shot's undo history, and the destructive tools take a database backup first.
-- Renders started by an agent appear in the Queue page next to the ones started by hand.
+- **Non-linear timeline & broadcast scopes:** Frame-accurate trims/splits, clip speed/color/transform controls, transitions (`cross dissolve`, `wipe`, `fade`, `dip to white`), sequence layer visibility toggles, automated cut/black/freeze detection, filmstrips, and rendered waveform/vectorscope/histogram scopes (`analyze_video_scopes`).
+- **STT Timed Synced Transcript & Dialogue Cut Guard:** Extracts lossless 16 kHz PCM WAV (`0 ms` codec delay) → `fal-ai/elevenlabs/speech-to-text/scribe-v2` (with Whisper fallback) cached in SQLite; renders a synced `Speech` timeline track, real-time trim-edge cut warnings, live playhead word highlighting, and one-click/MCP `protect_sequence_dialogue_cuts` auto-repair with `dryRun` diffing.
+- **In-Editor Pacing Tracker & Tension Curve:** Grounded in Cinemetrics research (ASL, CPM, Coefficient of Variation, `1/f` rhythmic clustering, anime *Ma* & 22-minute act pacing) with 6 genre presets, live SVG shot-duration tension curve, per-act diagnostics, and automatic `pacingReminder` injection during timeline edits.
+- **One-Call Anime Editorial Macros:** `apply_jl_cut` (48 kHz sample-aligned J/L-cuts with STT cut guard) and `add_sakuga_impact_hit` (frame-exact split, 1–3f impact flash, freeze hit-stop, camera punch/tilt, marker, and frame-locked SFX).
+- **Native *Satsuei* Anime Photography & Shot-to-Shot Grade Matching:** Native highlight halation `bloom`, `celSharpen` (`unsharp`), 35mm `grain`, and `vignette` controls; 6 theatrical Satsuei presets (`apply_satsuei_look`); and 3-point FFmpeg `signalstats` exposure/contrast/chroma auto-matching (`match_sequence_shot_grades`).
+
+### Typography, Google Fonts & broadcast container delivery
+
+- **Google Fonts Database (1,961 live fonts, zero API key):** Search curated anime/thriller & Japanese fonts (`search_google_fonts`) and install `.ttf` directly into `assets/fonts/` (`install_google_font`) for FFmpeg `libass`, PNG cards, and the UI.
+- **Rich ASS typography & Broadcast PNG Title Cards:** Custom fonts, bold/italic, letter tracking, outline/shadow, lower-third boxes, 6 ASS vector motion presets (`fade`, `blur_in`, `slide_up`, `tracking_expand`, `impact_slam`), plus 1920×1080 RGBA broadcast title cards (`create_title_card`: horizontal, Japanese *tategaki* vertical, thriller chyrons, character intros, act eyecatches, end cards).
+- **Native Soft-Subtitles, Sidecar `.srt` & MP4 Chapters:** Export with `subtitleMode: 'burn' | 'soft' | 'both'`, ISO language tags, sidecar `.srt`, and `FFMETADATA1` chapter markers (`-movie_timescale 1000` for long-episode QuickTime compatibility), plus lossless `-c:v copy` muxing & `ffprobe` inspection (`mux_container_tracks`, `inspect_container_tracks`).
+- **Delivery Presets & Broadcast Master QC Gate:** MP4 H.264, HEVC, AV1, MPEG-5 EVC, and YouTube SDR (NVIDIA NVENC or CPU), plus `preflight_episode_master` checking loudness, true peak, LRA, multi-frame broadcast scopes, chapters, soft subtitles, and STT cut safety in one call.
+
+### Audio intelligence, restoration, SFX design & Stereo / 5.1 mastering
+
+- **4-Bus DAW Mixer & Audio Analysis:** `production`, `dialogue`, `music`, and `sfx` buses with sidechain dialogue ducking, gain & stereo pan keyframes, waveform/peak extraction, spectrograms, 10 ms beat-onset BPM detection, and silence detection.
+- **Per-Cue & Per-Bus DSP Rack (`CutSound` & `sequenceMix`):** Digital peak `declip` (`adeclip`), click/pop `declick` (`adeclick`), FFT spectral (`afftdn`) & broadband NLMeans (`anlmdn`) noise reduction, noise gate, 3-band EQ + HPF/LPF, de-esser, compressor, M/S `stereoWidth` (`stereotools`), and 6 anime space reverbs (`room`, `hall`, `courtyard`, `dojo`, `dream`, `flashback`).
+- **48 kHz Float Restoration (`clean_audio_asset`):** Dedicated vocal/foley cleanup pipeline reporting exact before/after EBU R128 LUFS, LRA, and true peak.
+- **Multi-Stem Cinema SFX Designer (`layer_sfx_design`):** Stacks 1–8 studio stems at 48 kHz sample-exact offsets (`adelay=<samples>S:all=1`) with per-layer gain, pan, varispeed pitch shift, EQ, reverb, and a synthesized theatrical sub-bass impact drop (`32–110 Hz`), limited at 192 kHz oversampling and optionally placed straight onto the sequence timeline.
+- **Stereo (2.0) & Theatrical 5.1 Surround (`FL/FR/FC/LFE/BL/BR`) Mastering (`master_audio_stereo_or_surround`):** Supports both **true discrete 4-bus 5.1 spatial routing** from any saved `cutId` (dialogue anchored to Center `FC`, music wide across `FL/FR/BL/BR`, SFX enveloping + `<95 Hz` `LFE`) and lossless-video (`-c:v copy`, preserving MP4 chapters & soft subtitles) Stereo/5.1 mastering on existing MP4/WAV files in AAC, Dolby AC-3, E-AC-3, or 48 kHz float WAV — plus native `Audio output → 5.1 Surround (6ch)` export in the editor.
+
+### Agent control through MCP (249 tools across 41 modules)
+
+- **End-to-end autonomous direction:** **249 MCP tools** across **41 modules** (`mcp/`) plus structured resources (`animeflux://mcp-workflow`, `animeflux://editing-style-guide`, `animeflux://episode-board`, `animeflux://cameras`, `animeflux://poses`, `animeflux://fx-macros`, `animeflux://environments`) let AI agents drive every stage from Writers' room and 3D blocking to V2V generation, STT-safe editing, pacing, typography, and 5.1 broadcast mastering.
+- **Uniform high-precision telemetry contract:** Audio analysis & mastering at `48 kHz` / `0.1 ms` timestamps / `0.01 dB` amplitude; lossless `16 kHz` PCM STT (`0 ms` codec delay); frame-exact `0.01 IRE` / `0.001 fps` video scopes; and exact `frameDurationMs` + world-meter/Euler-degree 3D stage telemetry.
+- **Live sync & safety:** Changes an agent makes appear in the open studio UI within seconds, record into undo history, take automatic DB backups before destructive actions, and surface agent-triggered renders right inside the shared Queue page.
 
 ## Requirements
 
@@ -108,7 +120,7 @@ Optional:
 
 - An ElevenLabs key for voices, voice design, voice cloning, sound effects and music.
 - An OpenAI key for character sheets, concept views and background painting with gpt-image. Without it, the studio writes the prompt for the ChatGPT app and you paste the picture back.
-- A fal.ai key for Seedance video.
+- A fal.ai key for Meta Muse Video 2, Muse Image 2, Kling 4.5 Preview, Kling 4.0 R2V, Seedance 2.0 / 2.5, and ElevenLabs Scribe v2 / Whisper STT.
 - A local MiniMax H3 install in the `local-h3/` folder, for video that runs on this computer. It runs through `local-h3/bin/sd-cli` when its model files are complete, and otherwise through ComfyUI at `H3_COMFY_URL`.
 - A local Drama 3 install, for character voices.
 - A local Stable Audio 3 install, for sound effects and music made on this computer.
@@ -259,6 +271,7 @@ studio-settings.json Defaults and key settings (created when settings are saved)
 
 ## Documentation
 
+- [`docs/devlog.md`](docs/devlog.md): chronological engineering & production devlog covering Muse Video 2, Kling 4.5, *The Gate of Two Rains* passes, STT cut guard, Satsuei, pacing, and 5.1 mastering.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): how the processes, the database, the shot and episode pipelines and the job system fit together, for developers.
 - [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md): getting started.
 - [`docs/production-lessons.md`](docs/production-lessons.md): notes from taking one episode through the studio from blocking to a mastered film.
@@ -274,15 +287,15 @@ studio-settings.json Defaults and key settings (created when settings are saved)
 
 AnimeFlux Studio is version 0.1.0. It has been built and tested on Windows. Expect rough edges.
 
-- Video: fal.ai (the four Seedance tiers) and MiniMax H3 on this computer are the only video providers.
-- Images: OpenAI gpt-image is the only image provider. Without a key, pictures are made in the ChatGPT app and pasted back.
-- Voices: ElevenLabs, Windows built-in voices, Drama 3 and a local OpenAI-compatible speech server.
-- Sound: ElevenLabs, or Stable Audio 3 running locally.
-- A Seedance request takes at most nine reference pictures. Seedance 2.0 and 2.0 fast render 720p when 1080p is asked for.
+- Video: fal.ai (**Meta Muse Video 2**, **Kling 4.5 Preview**, **Kling 4.0 R2V**, and the four **Seedance 2.0 / 2.5** tiers) plus local **MiniMax H3** on this computer.
+- Images: OpenAI `gpt-image` for character sheets/concept views and fal.ai **Muse Image 2** (`$0.01/img`) for 2D cel first-frame repaints, Master Style Keyframes, and location plates. Without an OpenAI key, sheets can still be made in the ChatGPT app and pasted back.
+- Voices & STT: ElevenLabs, Windows built-in voices, Drama 3, and local OpenAI-compatible TTS; STT timed transcripts via fal.ai Scribe v2 / Whisper (or OpenAI Whisper).
+- Sound & Mastering: ElevenLabs or local Stable Audio 3 for synthesis, plus built-in FFmpeg 48 kHz float restoration (`afftdn`/`anlmdn`/`adeclip`/`adeclick`), multi-stem SFX layering, and Stereo / 5.1 Surround mastering.
+- A Seedance request takes at most nine reference pictures (Meta Muse Video 2 accepts up to 20 image refs + 5 audio refs). Seedance 2.0 and 2.0 fast render 720p when 1080p is asked for.
 - The Windows voices, the Drama 3 engine, the CUDA path lookup and the ChatGPT app launcher are Windows-specific. The ChatGPT launcher runs PowerShell to start the installed app.
 - `npm run preview` does not include the database API. Use `npm run dev` to work.
 - There is no sign-in and no multi-user mode. The studio is meant to run on one person's computer.
-- The unit tests cover the shared logic in `src/core` (timing, the cut, sound mixing, the prompt compiler, pricing, captions, delivery, routes) and the server's key handling, log scrubbing, path and address checks and mastering. `npm run test:episode` covers the episode path end to end. The pages and the 3D viewport have no automated tests.
+- The automated test suite (**480 tests across 25 suites**) covers shared core logic (`src/core`), server pipelines (key handling, log scrubbing, path/host checks, World Bible RAG & script checker, Muse 2 & Style Bible, Render QA gate, Satsuei grading, STT transcripts, Google Fonts & title cards, MP4 chapters & soft subtitles, pacing tracker, broadcast scopes, and 5.1 mastering), and MCP tool registration. `npm run test:episode` covers the episode path end to end. The browser UI and 3D viewport have no headless browser E2E suite yet.
 
 ## Licence
 
